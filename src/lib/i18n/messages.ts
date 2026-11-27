@@ -13,6 +13,8 @@ export const messages = {
       broadcasterLink: "Start a web broadcast"
     },
     broadcaster: {
+      brand: "YouPlot Live",
+      metadataTitle: "Broadcast from this browser | YouPlot Live",
       title: "Broadcast from this browser",
       description: "Share a live location for a short trip using this browser.",
       foregroundWarning: "Keep this tab open and the screen on. Browsers may pause location updates when this tab is hidden or the screen locks. For hiking, use the YouPlot Android app.",

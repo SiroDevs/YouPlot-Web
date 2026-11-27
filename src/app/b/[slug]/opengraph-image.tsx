@@ -1,6 +1,7 @@
 import { ImageResponse } from "next/og";
+import { messages } from "@/lib/i18n/messages";
 
-export const alt = "YouPlot Live Beacon route graphic";
+export const alt = messages.en.viewer.openGraphAlt;
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 

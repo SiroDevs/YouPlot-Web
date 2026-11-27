@@ -37,7 +37,7 @@ export function BeaconBroadcaster() {
   return <main className="beacon-broadcaster">
     <aside className="beacon-broadcaster-warning" role="note">{copy.foregroundWarning}</aside>
     <section className="beacon-broadcaster-card" aria-labelledby="broadcaster-title">
-      <p className="beacon-brand">YouPlot Live</p>
+      <p className="beacon-brand">{copy.brand}</p>
       <h1 id="broadcaster-title">{copy.title}</h1>
       <p>{copy.description}</p>
       <p className="beacon-broadcaster-wake-lock">{copy.wakeLockHint}</p>
