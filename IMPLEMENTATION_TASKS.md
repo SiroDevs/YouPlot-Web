@@ -72,7 +72,7 @@ The web viewer accepts an optional `battery` field from snapshot, backfill and R
 - [x] W4.1 Add text-only viewer chat, history, reporting and plain-text rendering.
 - [x] A4.1 Add owner chat-mode controls and viewer mute/delete actions.
 - [x] A4.2 Add localized owner quick replies to the Android tracker chat panel.
-- [ ] A4.3 Add notification-based quick replies while keeping tracking and beacon notification actions accessible.
+- [x] A4.3 Add localized notification quick replies while keeping tracking and beacon controls accessible in separate notifications.
 
 ## Phase 5 — Gallery
 
