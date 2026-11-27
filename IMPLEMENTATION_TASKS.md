@@ -86,7 +86,7 @@ The migration and Edge Function source is under `supabase/`. The owner will run 
 - [x] V7.3 Build Next.js, statically type-check Edge Functions and smoke-check `/` and `/go`.
 - [ ] V7.4 Run local Supabase migrations and verify RLS, Realtime, Storage and cron. **Owner: user**
 - [x] V7.5a Add and run mocked Playwright checks for lifecycle states, polling recovery/dedupe, link rotation, chat XSS/rate-limit feedback and gallery URL refresh.
-- [ ] V7.5b Run backend idempotency/bad-data/load probes, real backend reconnect/moderation checks, Lighthouse and low-end-device review.
+- [ ] V7.5b Run backend idempotency/bad-data/load probes, real backend reconnect/moderation checks, and low-end-device review. Mobile Lighthouse was run against the local production build with mocked Supabase: home 96/100 performance, 100 accessibility, 100 best practices, 100 SEO; viewer 94/100 performance, 100 accessibility, 96 best practices, 50 SEO (expected from `noindex`).
 - [ ] V7.6 Complete field/battery tests and staging/production privacy, Play Console, provider, monitoring and abuse-response gates.
 
 Verification: Android unit tests and both Room instrumentation tests pass; three Node tests pass; ten mocked Chromium E2E tests pass. The E2E fixture builds and runs the production Next app against a fake Supabase HTTP API. It does not verify a real Supabase deployment. The Supabase CLI is absent and Docker daemon access is denied in this environment; local backend verification is left to the owner.

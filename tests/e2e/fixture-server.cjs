@@ -5,8 +5,10 @@ const path = require("node:path");
 const mockSupabase = createServer(async (request, response) => {
   const origin = request.headers.origin ?? "*";
   response.setHeader("Access-Control-Allow-Origin", origin);
-  response.setHeader("Access-Control-Allow-Headers", "authorization, apikey, content-type, x-client-info");
+  response.setHeader("Access-Control-Allow-Headers", request.headers["access-control-request-headers"] ?? "authorization, apikey, content-type, x-client-info");
   response.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+  response.setHeader("Access-Control-Allow-Credentials", "true");
+  response.setHeader("Vary", "Origin");
   response.setHeader("Content-Type", "application/json");
   if (request.method === "OPTIONS") {
     response.writeHead(204);
@@ -14,8 +16,14 @@ const mockSupabase = createServer(async (request, response) => {
     return;
   }
   if (request.url === "/auth/v1/signup") {
-    response.writeHead(400);
-    response.end(JSON.stringify({ message: "Anonymous sign-in disabled in fixture" }));
+    response.writeHead(200);
+    response.end(JSON.stringify({
+      access_token: "fixture-access-token",
+      token_type: "bearer",
+      expires_in: 3600,
+      refresh_token: "fixture-refresh-token",
+      user: { id: "f31904e7-794b-4815-9519-4da667f8d800", aud: "authenticated", role: "authenticated" }
+    }));
     return;
   }
   if (request.url?.startsWith("/rest/v1/rpc/")) {
