@@ -82,6 +82,7 @@ main {
 .beacon-status-live { color: #1f6842; }
 .beacon-status-paused { color: #805d16; }
 .beacon-status-ended { color: #53615a; }
+.beacon-low-battery { margin: 0; border: 1px solid #c98532; border-radius: 3px; padding: 10px 12px; color: #805d16; }
 
 .beacon-stats {
   display: grid;

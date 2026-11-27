@@ -78,6 +78,7 @@ export const messages = {
       waitingForLocation: "Waiting for the first location",
       locationCurrent: "Location is current",
       locationLastSeen: "Last seen {elapsed} ago",
+      lowBattery: "The broadcaster’s battery is low ({percent}% remaining).",
       pausedSince: "Paused since",
       endedAt: "Ended",
       etaShort: "ETA",

@@ -34,6 +34,7 @@ export type BeaconPoint = {
   speed: number | null;
   bearing: number | null;
   altitude: number | null;
+  battery: number | null;
 };
 
 export type BeaconWaypoint = {

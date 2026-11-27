@@ -61,6 +61,11 @@ export function BeaconSnapshotView({
         </div>
       </header>
 
+      {latestPoint?.battery !== null && latestPoint?.battery !== undefined && latestPoint.battery < 15 &&
+        <p className="beacon-low-battery" role="status">
+          {copy.lowBattery.replace("{percent}", String(latestPoint.battery))}
+        </p>}
+
       <dl className="beacon-stats" aria-label={copy.liveTitle}>
         <div><dt>{copy.distance}</dt><dd>{beacon.stats?.dist_km === undefined
           ? copy.unknown : new Intl.NumberFormat(messages.en.locale, {

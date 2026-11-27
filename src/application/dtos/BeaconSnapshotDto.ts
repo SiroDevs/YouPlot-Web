@@ -31,6 +31,8 @@ function parsePoint(value: unknown): BeaconPoint | null {
   if (!isCoordinate(value.lat, value.lng)) return null;
   const optionalNumbers = [value.accuracy, value.speed, value.bearing, value.altitude];
   if (optionalNumbers.some((field) => field !== null && !isFiniteNumber(field))) return null;
+  const battery = value.battery ?? null;
+  if (battery !== null && (!Number.isInteger(battery) || (battery as number) < 0 || (battery as number) > 100)) return null;
   return {
     seq: value.seq as number,
     recorded_at: value.recorded_at,
@@ -39,7 +41,8 @@ function parsePoint(value: unknown): BeaconPoint | null {
     accuracy: value.accuracy as number | null,
     speed: value.speed as number | null,
     bearing: value.bearing as number | null,
-    altitude: value.altitude as number | null
+    altitude: value.altitude as number | null,
+    battery: battery as number | null
   };
 }
 
@@ -51,10 +54,11 @@ export function parseRealtimeBeaconPoint(value: unknown): BeaconPoint | null {
     recorded_at: value.recorded_at ?? value.t,
     lat: value.lat,
     lng: value.lng,
-    accuracy: value.accuracy ?? value.acc,
-    speed: value.speed ?? value.spd,
-    bearing: value.bearing ?? value.brg,
-    altitude: value.altitude ?? value.alt
+    accuracy: value.accuracy ?? value.acc ?? null,
+    speed: value.speed ?? value.spd ?? null,
+    bearing: value.bearing ?? value.brg ?? null,
+    altitude: value.altitude ?? value.alt ?? null,
+    battery: value.battery ?? value.bat ?? null
   });
 }
 

@@ -30,6 +30,7 @@ The owner confirmed Paystack is not planned and the release keystore remained pr
 - [x] B1.5b Add stale-beacon ending and nightly pg_cron purge.
 - [x] B1.5c Delete Storage objects before cascading expired beacon rows.
 - [x] B1.7 Rotate the public slug with the publish token; invalidate the previous link.
+- [ ] B1.8 Expose optional battery telemetry in viewer snapshot/backfill/Realtime point payloads. **Owner: user**
 - [x] B4.2 Add a service-role-only global viewer blocklist and enforce it on chat sends.
 - [ ] B1.6 Run migrations on a local Supabase stack and verify RLS/security policies. **Owner: user**
 
@@ -47,6 +48,7 @@ The migration and Edge Function source is under `supabase/`. The owner will run 
 - [x] A2.5d Sync the foreground notification with live/paused/ended state.
 - [x] A2.6 Include planned waypoint ETAs in the route payload.
 - [x] A2.7 Add confirmed link rotation and update encrypted credentials.
+- [x] A2.8 Adapt foreground location sampling for movement and battery level.
 
 ## Phase 3 — Web viewer
 
@@ -54,6 +56,9 @@ The migration and Edge Function source is under `supabase/`. The owner will run 
 - [x] W3.2 Add private Realtime subscription, sequence dedupe, reconnect backfill and polling fallback.
 - [x] W3.3 Add MapLibre route/trail/waypoints, freshness, status, stats and follow controls.
 - [x] W3.4 Add noindex metadata, location-free Open Graph preview and viewer security headers.
+- [x] W3.5 Show a localized low-battery warning when the latest viewer point includes battery telemetry.
+
+The web viewer accepts an optional `battery` field from snapshot, backfill and Realtime points. Add it to the public point projections in the Supabase read RPCs and Realtime payload before expecting the warning to appear; those backend changes and their security checks remain owner work.
 
 ## Phase 4 — Chat
 
@@ -86,7 +91,7 @@ The migration and Edge Function source is under `supabase/`. The owner will run 
 - [x] V7.3 Build Next.js, statically type-check Edge Functions and smoke-check `/` and `/go`.
 - [ ] V7.4 Run local Supabase migrations and verify RLS, Realtime, Storage and cron. **Owner: user**
 - [x] V7.5a Add and run mocked Playwright checks for lifecycle states, polling recovery/dedupe, link rotation, chat XSS/rate-limit feedback and gallery URL refresh.
-- [ ] V7.5b Run backend idempotency/bad-data/load probes, real backend reconnect/moderation checks, and low-end-device review. Mobile Lighthouse was run against the local production build with mocked Supabase: home 96/100 performance, 100 accessibility, 100 best practices, 100 SEO; viewer 94/100 performance, 100 accessibility, 96 best practices, 50 SEO (expected from `noindex`).
+- [ ] V7.5b Run backend idempotency/bad-data/load probes, real backend reconnect/moderation checks, and low-end-device review. Mobile Lighthouse was run against the local production build with mocked Supabase: home 96/100 performance, 100 accessibility, 100 best practices, 100 SEO; viewer 94/100 performance, 100 accessibility, 96 best practices, 50 SEO (expected from `noindex`). The available Android 17 emulator has no host KVM and forces a requested 1 GB RAM profile to 4 GB, so it does not qualify as a low-end-device check.
 - [ ] V7.6 Complete field/battery tests and staging/production privacy, Play Console, provider, monitoring and abuse-response gates.
 
-Verification: Android unit tests and both Room instrumentation tests pass; three Node tests pass; ten mocked Chromium E2E tests pass. The E2E fixture builds and runs the production Next app against a fake Supabase HTTP API. It does not verify a real Supabase deployment. The Supabase CLI is absent and Docker daemon access is denied in this environment; local backend verification is left to the owner.
+Verification: Android unit tests (including adaptive sampling policy thresholds) and both Room instrumentation tests pass; Node tests pass; twelve mocked Chromium E2E tests pass. The E2E fixture builds and runs the production Next app against a fake Supabase HTTP API. It does not verify a real Supabase deployment. The Supabase CLI is absent and Docker daemon access is denied in this environment; local backend verification is left to the owner.

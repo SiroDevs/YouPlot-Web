@@ -12,6 +12,18 @@ test("renders a live beacon", async ({ page }) => {
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", "noindex, nofollow");
 });
 
+// Warns viewers when the latest broadcaster battery sample is below fifteen percent.
+test("shows a low-battery warning when telemetry is available", async ({ page }) => {
+  await page.goto(`/b/${slugFor("b")}`);
+  await expect(page.locator(".beacon-low-battery")).toHaveText("The broadcaster’s battery is low (12% remaining).");
+});
+
+// Keeps the warning hidden when battery telemetry is at the low-battery threshold.
+test("does not warn at fifteen percent battery", async ({ page }) => {
+  await page.goto(`/b/${slugFor("q")}`);
+  await expect(page.locator(".beacon-low-battery")).toHaveCount(0);
+});
+
 // Confirms an old live fix is presented as stale rather than current.
 test("renders a stale live beacon", async ({ page }) => {
   await page.goto(`/b/${slugFor("s")}`);

@@ -133,7 +133,8 @@ function buildSnapshot(slug) {
       paused_at: pausedAt, started_at: new Date(now.getTime() - 600_000).toISOString(), ended_at: endedAt
     },
     points: [{ seq: 1, recorded_at: timestamp, lat: -1.2864, lng: 36.8172,
-      accuracy: 8, speed: null, bearing: null, altitude: null }]
+      accuracy: 8, speed: null, bearing: null, altitude: null,
+      battery: slug.startsWith("b") ? 12 : slug.startsWith("q") ? 15 : null }]
   };
 }
 
