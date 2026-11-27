@@ -49,6 +49,7 @@ The migration and Edge Function source is under `supabase/`. The owner will run 
 - [x] A2.6 Include planned waypoint ETAs in the route payload.
 - [x] A2.7 Add confirmed link rotation and update encrypted credentials.
 - [x] A2.8 Adapt foreground location sampling for movement and battery level.
+- [x] A2.9 Flush point batches on the adaptive foreground cadence with delayed WorkManager recovery.
 
 ## Phase 3 — Web viewer
 
@@ -86,7 +87,7 @@ The web viewer accepts an optional `battery` field from snapshot, backfill and R
 
 ## Phase 7 — Verification and launch gates
 
-- [x] V7.1 Run Android unit coverage for privacy zones, GeoFix handling, elapsed time and measured speed.
+- [x] V7.1 Run Android unit coverage for privacy zones, GeoFix handling, elapsed time, measured speed, and adaptive location/upload cadence.
 - [x] V7.2 Run Room MigrationTestHelper v1→v7; verify preserved data, sequence order, upload cutoff, batch limits and pending counts on Pixel Fold / Android 17.
 - [x] V7.3 Build Next.js, statically type-check Edge Functions and smoke-check `/` and `/go`.
 - [ ] V7.4 Run local Supabase migrations and verify RLS, Realtime, Storage and cron. **Owner: user**
@@ -94,4 +95,4 @@ The web viewer accepts an optional `battery` field from snapshot, backfill and R
 - [ ] V7.5b Run backend idempotency/bad-data/load probes, real backend reconnect/moderation checks, and low-end-device review. Mobile Lighthouse was run against the local production build with mocked Supabase: home 96/100 performance, 100 accessibility, 100 best practices, 100 SEO; viewer 94/100 performance, 100 accessibility, 96 best practices, 50 SEO (expected from `noindex`). The available Android 17 emulator has no host KVM and forces a requested 1 GB RAM profile to 4 GB, so it does not qualify as a low-end-device check.
 - [ ] V7.6 Complete field/battery tests and staging/production privacy, Play Console, provider, monitoring and abuse-response gates.
 
-Verification: Android unit tests (including adaptive sampling policy thresholds) and both Room instrumentation tests pass; Node tests pass; twelve mocked Chromium E2E tests pass. The E2E fixture builds and runs the production Next app against a fake Supabase HTTP API. It does not verify a real Supabase deployment. The Supabase CLI is absent and Docker daemon access is denied in this environment; local backend verification is left to the owner.
+Verification: Android unit tests (including adaptive location and upload cadence thresholds) and both Room instrumentation tests pass; Node tests pass; twelve mocked Chromium E2E tests pass. The E2E fixture builds and runs the production Next app against a fake Supabase HTTP API. It does not verify a real Supabase deployment. The Supabase CLI is absent and Docker daemon access is denied in this environment; local backend verification is left to the owner.
