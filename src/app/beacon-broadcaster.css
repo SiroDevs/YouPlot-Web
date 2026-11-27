@@ -1,0 +1,15 @@
+.beacon-broadcaster { display: grid; max-width: 680px; gap: 16px; }
+.beacon-broadcaster-warning { border: 1px solid #b98330; border-radius: 3px; background: #fff9ec; padding: 14px; }
+.beacon-broadcaster-card { display: grid; gap: 14px; border: 1px solid #dce3de; border-radius: 3px; background: #fff; padding: 20px; }
+.beacon-broadcaster-card h1,
+.beacon-broadcaster-card p { margin: 0; }
+.beacon-broadcaster-card form,
+.beacon-broadcaster-share { display: grid; gap: 8px; }
+.beacon-broadcaster-card input { box-sizing: border-box; width: 100%; border: 1px solid #cbd6cf; border-radius: 3px; background: #fff; color: #17211d; padding: 9px; font: inherit; }
+.beacon-broadcaster-card button { justify-self: start; border: 1px solid #cbd6cf; border-radius: 3px; background: #fff; color: #244b37; padding: 9px 12px; cursor: pointer; font: inherit; }
+.beacon-broadcaster-card button:disabled { cursor: not-allowed; opacity: 0.55; }
+.beacon-broadcaster-actions { display: grid; gap: 12px; }
+.beacon-broadcaster-wake-lock { color: #53615a; font-size: 0.875rem; }
+.beacon-broadcaster-error { color: #8a3b32; }
+.beacon-broadcaster-end { border-color: #8a3b32 !important; color: #8a3b32 !important; }
+@media (max-width: 560px) { .beacon-broadcaster-card { padding: 14px; } }

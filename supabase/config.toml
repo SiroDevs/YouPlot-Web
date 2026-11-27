@@ -1,0 +1,61 @@
+project_id = "youplot-live-beacon"
+
+[api]
+enabled = true
+port = 54321
+schemas = ["public", "graphql_public"]
+extra_search_path = ["public", "extensions"]
+max_rows = 1000
+
+[db]
+port = 54322
+shadow_port = 54320
+
+[studio]
+enabled = true
+port = 54323
+
+[auth]
+enabled = true
+enable_signup = true
+enable_anonymous_sign_ins = true
+site_url = "http://localhost:3000"
+
+[realtime]
+enabled = true
+
+[functions.beacon-create]
+verify_jwt = false
+
+[functions.beacon-points]
+verify_jwt = false
+
+[functions.beacon-state]
+verify_jwt = false
+
+[functions.beacon-end]
+verify_jwt = false
+
+[functions.beacon-reset-link]
+verify_jwt = false
+
+[functions.beacon-purge]
+verify_jwt = false
+
+[functions.beacon-chat]
+verify_jwt = false
+
+[functions.beacon-chat-moderate]
+verify_jwt = false
+
+[functions.beacon-chat-report]
+verify_jwt = false
+
+[functions.beacon-media-sign]
+verify_jwt = false
+
+[functions.beacon-media-commit]
+verify_jwt = false
+
+[functions.beacon-media-moderate]
+verify_jwt = false

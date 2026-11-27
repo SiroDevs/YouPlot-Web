@@ -1,0 +1,46 @@
+# YouPlot Live operations and launch checklist
+
+This project contains the Next.js viewer and broadcaster plus the Supabase migrations and Edge Functions in `supabase/`. Local build success does not mean the cloud backend or production deployment has been verified.
+
+## Configuration
+
+Set the following in the web hosting environment:
+
+- `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` for browser reads and Edge Function calls.
+- `SUPABASE_SERVICE_ROLE_KEY` as a server-only runtime secret for signed gallery reads. Never expose it in client code, logs, or a `NEXT_PUBLIC_` variable.
+- `NEXT_PUBLIC_APP_URL` to the canonical HTTPS web origin.
+- `NEXT_PUBLIC_MAP_STYLE_URL` and `NEXT_PUBLIC_MAP_ALLOWED_ORIGINS` for the selected tile provider and its required style, tile, glyph, and sprite origins.
+- `NEXT_PUBLIC_ABUSE_CONTACT` to the public address that owns safety and abuse reports.
+
+Configure these Supabase Edge Function secrets:
+
+- `WEB_APP_ORIGIN`: exact canonical web origin, with no trailing slash.
+- `BEACON_RATE_LIMIT_SALT`: long random secret used to hash create request identifiers.
+- `BEACON_PURGE_SECRET`: long random secret shared only with the scheduled purge request.
+
+Supabase supplies `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY` to hosted Edge Functions. For local functions, provide the local values through an ignored `supabase/.env` file. Keep all secrets out of Git and build output.
+
+## Before a staging or production deploy
+
+1. Choose and configure the web host, canonical HTTPS domain, Supabase project, and map tile provider. Confirm tile attribution and privacy terms with the provider.
+2. Install the Supabase CLI and a Docker-compatible runtime, then run the repository migrations against a clean local stack. Serve every Edge Function locally and exercise its validation and error paths.
+3. Review every table, RPC, Storage bucket, Realtime policy, and Edge Function with anonymous and authenticated clients. Confirm base tables and chat reports are not directly readable, viewer links cannot publish, and private media requires signed access.
+4. In Supabase Auth, enable anonymous sign-in and disable public Realtime channels. Review anonymous auth and Realtime limits for expected viewer traffic.
+5. Configure Edge Function secrets, the cron Vault values `beacon_purge_url` and `beacon_purge_secret`, then deploy migrations and functions to staging. Verify the nightly purge run history.
+6. Exercise a staging Android broadcaster, browser broadcaster, viewer, chat report, owner moderation, photo upload, signed photo read, offline recovery, end/replay, and retention deletion.
+7. Check CSP origins, browser location permission, noindex/referrer behavior, service-role isolation, backup recovery, alert routing, and log redaction before a public launch.
+
+## Abuse and safety response
+
+Viewers can report chat messages as abuse, spam, or unsafe. Reports are stored in `public.beacon_chat_reports`; access is restricted to the service role. Until an operator console exists, a designated operator must review reports through the trusted Supabase dashboard or another service-role-only workflow. To apply a global chat block, add the viewer UUID to `beacon_global_blocked_viewers`; delete that row to unblock. Never expose service-role access to a browser or Android client.
+
+The web viewer also shows the configured support contact. The team must assign a person to monitor that address and define response, escalation, and retention procedures before sharing public beacon links. The product has no operator console or automatic report triage. The global block list is available only through the trusted Supabase dashboard.
+
+## Current verification and remaining launch decisions
+
+- `npm run build` and `npm test` succeed for the Next.js app; three Node tests cover rotated-link validation and offline queue-key persistence. Localhost browser smoke checks rendered `/` and `/go`. A static TypeScript check succeeds across all Edge Functions and shared modules using a temporary Deno globals shim; Deno runtime tests have not run.
+- `./gradlew :app:testDebugUnitTest` passes. `./gradlew :app:connectedDebugAndroidTest` passes two Room tests on Pixel Fold / Android 17: v1→v7 data preservation and live point sequence/cutoff eligibility.
+- Supabase CLI and Deno are not installed in the current environment, and Docker socket access is denied. Migrations, Edge Functions, RLS, Realtime policies, Storage cleanup, cron, idempotency, malformed-input, and viewer-load probes have not run against a local or remote Supabase instance.
+- The web project has no Playwright setup. Mocked viewer states, reconnect/chat/gallery flows, Lighthouse, and low-end-device review remain unverified.
+- No production Supabase project or web domain is linked to this repository.
+- Production map provider, legal/privacy review, hosting, alerting, backup recovery, Play Console location foreground service declarations, and the abuse response owner remain launch tasks.

@@ -1,0 +1,192 @@
+@import "tailwindcss";
+@import "./beacon-gallery.css";
+@import "./beacon-broadcaster.css";
+
+:root {
+  color-scheme: light;
+  background: #f7f8f6;
+  color: #17211d;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+}
+
+main {
+  box-sizing: border-box;
+  margin: 0 auto;
+  max-width: 960px;
+  padding: 48px 24px;
+}
+
+.viewer-main {
+  display: grid;
+  gap: 20px;
+  max-width: 760px;
+}
+
+.beacon-header,
+.beacon-stats > div,
+.beacon-map-card,
+.beacon-location,
+.beacon-history,
+.beacon-empty {
+  border: 1px solid #dce3de;
+  border-radius: 3px;
+  background: #fff;
+}
+
+.beacon-header,
+.beacon-map-card,
+.beacon-location,
+.beacon-history,
+.beacon-empty {
+  padding: 20px;
+}
+
+.beacon-brand {
+  margin: 0 0 14px;
+  color: #38624f;
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+
+.beacon-heading-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.beacon-heading-row h1,
+.beacon-empty h1,
+.beacon-location h2,
+.beacon-history h2 {
+  margin: 0 0 8px;
+}
+
+.beacon-heading-row p,
+.beacon-empty p {
+  margin: 0;
+  color: #53615a;
+}
+
+.beacon-status {
+  border: 1px solid #c6d4cb;
+  border-radius: 3px;
+  padding: 5px 9px;
+  white-space: nowrap;
+}
+
+.beacon-status-live { color: #1f6842; }
+.beacon-status-paused { color: #805d16; }
+.beacon-status-ended { color: #53615a; }
+
+.beacon-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.beacon-stats > div { padding: 14px; }
+.beacon-stats { margin: 0; }
+.beacon-stats dt { color: #53615a; font-size: 0.875rem; }
+.beacon-stats dd { margin: 5px 0 0; font-weight: 650; }
+.beacon-waypoint { margin: 0; }
+.beacon-state-time { margin: -8px 0 0; color: #53615a; font-size: 0.875rem; }
+.beacon-connection { margin: 0; color: #53615a; font-size: 0.875rem; }
+.beacon-map-card h2 { margin: 0; font-size: 1rem; }
+.beacon-map-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.beacon-map-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.beacon-map-actions button { border: 1px solid #cbd6cf; border-radius: 3px; background: #fff; color: #244b37; padding: 7px 10px; cursor: pointer; }
+.beacon-map-actions button:hover { background: #f3f7f4; }
+.beacon-map-actions button:focus-visible { outline: 2px solid #38624f; outline-offset: 2px; }
+.beacon-map-frame { position: relative; min-height: 300px; height: min(58vh, 520px); overflow: hidden; border: 1px solid #dce3de; border-radius: 3px; background: #e6ebe7; }
+.beacon-map-canvas { position: absolute; inset: 0; }
+.beacon-map-canvas.beacon-skeleton { position: absolute; }
+.beacon-map-loading::after { z-index: 2; }
+.beacon-map-message { position: absolute; z-index: 3; top: 12px; left: 12px; margin: 0; border: 1px solid #dce3de; border-radius: 3px; background: #fff; padding: 8px 10px; color: #53615a; font-size: 0.875rem; }
+.beacon-map-freshness,
+.beacon-map-legend { margin: 12px 0 0; color: #53615a; font-size: 0.875rem; }
+.beacon-map-live-marker { display: grid; width: 28px; height: 28px; place-items: center; }
+.beacon-map-live-direction { display: block; width: 0; height: 0; border-right: 8px solid transparent; border-bottom: 20px solid #167647; border-left: 8px solid transparent; transform-origin: center; }
+.maplibregl-ctrl-attrib { border-radius: 3px !important; box-shadow: none !important; }
+.beacon-chat { border: 1px solid #dce3de; border-radius: 3px; background: #fff; padding: 20px; }
+.beacon-chat-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.beacon-chat-heading h2 { margin: 0; font-size: 1rem; }
+.beacon-chat-heading button,
+.beacon-chat-form button { border: 1px solid #cbd6cf; border-radius: 3px; background: #fff; color: #244b37; padding: 7px 10px; cursor: pointer; }
+.beacon-chat-unread { margin-left: 8px; border-radius: 3px; background: #e8f0eb; padding: 2px 5px; }
+.beacon-chat-content { display: grid; gap: 12px; margin-top: 16px; }
+.beacon-chat-messages { display: grid; gap: 12px; max-height: 360px; overflow-y: auto; margin: 0; padding: 0; list-style: none; }
+.beacon-chat-message { border-top: 1px solid #e6ebe7; padding-top: 10px; overflow-wrap: anywhere; }
+.beacon-chat-message-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; font-size: 0.875rem; }
+.beacon-chat-message-heading > span { color: #38624f; }
+.beacon-chat-message-heading time { margin-left: auto; color: #53615a; }
+.beacon-chat-message p { margin: 7px 0 0; white-space: pre-wrap; }
+.beacon-chat-report,
+.beacon-chat-older { justify-self: start; border: 0; background: transparent; color: #38624f; padding: 4px 0; cursor: pointer; text-decoration: underline; }
+.beacon-chat-failed,
+.beacon-chat-error { color: #8a3b32; }
+.beacon-chat-note,
+.beacon-chat-empty { margin: 0; color: #53615a; font-size: 0.875rem; }
+.beacon-chat-form { display: grid; gap: 10px; border-top: 1px solid #e6ebe7; padding-top: 14px; }
+.beacon-chat-form label { display: grid; gap: 5px; color: #53615a; font-size: 0.875rem; }
+.beacon-chat-form input,
+.beacon-chat-form textarea { box-sizing: border-box; width: 100%; border: 1px solid #cbd6cf; border-radius: 3px; background: #fff; color: #17211d; padding: 9px; font: inherit; }
+.beacon-chat-form textarea { resize: vertical; }
+.beacon-chat-form button:disabled,
+.beacon-chat-heading button:disabled,
+.beacon-chat-report:disabled { cursor: not-allowed; opacity: 0.55; }
+.beacon-chat-skeleton-row { display: grid; gap: 8px; padding: 10px 0; }
+.beacon-chat-skeleton-name { width: 120px; height: 14px; }
+.beacon-chat-skeleton-line { width: min(360px, 90%); height: 22px; }
+.beacon-location h2,
+.beacon-history h2 { font-size: 1rem; }
+.beacon-location p { margin-bottom: 0; color: #53615a; }
+.beacon-latest-list { margin: 0; padding: 0; list-style: none; }
+.beacon-point-row { display: flex; justify-content: space-between; gap: 16px; }
+.beacon-point-row time { color: #53615a; }
+.beacon-history ol { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.beacon-empty { padding-block: 48px; }
+.beacon-support-contact { box-sizing: border-box; max-width: 760px; margin: 0 auto; padding: 0 24px 24px; color: #53615a; font-size: 0.875rem; }
+.beacon-support-contact a { color: #38624f; }
+
+.beacon-skeleton {
+  position: relative;
+  overflow: hidden;
+  border-radius: 3px;
+  background: #e6ebe7;
+}
+
+.beacon-skeleton::after {
+  position: absolute;
+  inset: 0 auto 0 -45%;
+  width: 45%;
+  background: rgb(255 255 255 / 55%);
+  content: "";
+  animation: beacon-shimmer 1.5s ease-in-out infinite;
+}
+
+.beacon-skeleton-brand { width: 120px; height: 16px; margin-bottom: 16px; }
+.beacon-skeleton-title { width: min(320px, 70%); height: 32px; margin-bottom: 12px; }
+.beacon-skeleton-line { width: min(260px, 65%); height: 16px; }
+.beacon-skeleton-stat { height: 66px; }
+.beacon-skeleton-map { height: 280px; }
+
+@keyframes beacon-shimmer {
+  to { transform: translateX(325%); }
+}
+
+@media (max-width: 560px) {
+  .beacon-stats { grid-template-columns: 1fr; }
+  .beacon-heading-row { flex-direction: column; }
+  .beacon-point-row { flex-direction: column; gap: 4px; }
+  .beacon-map-heading { align-items: flex-start; flex-direction: column; }
+  .beacon-map-frame { height: 360px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .beacon-skeleton::after { animation: none; }
+}
