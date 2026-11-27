@@ -88,19 +88,24 @@ The web viewer accepts an optional `battery` field from snapshot, backfill and R
 - [x] W6.1d Rotate the browser share link without changing the offline queue key.
 - [x] A6.1a Add the dashboard entry and origin-restricted in-app beacon viewer.
 - [x] A6.1b Warn route planners that the current OSRM driving profile may not suit every activity.
+- [x] A6.2a Observe local beacon history and load share URLs from encrypted Android storage.
+- [x] A6.2b Show current and past beacons on Android Dashboard with copy-link and stop-sharing actions.
+- [x] A6.2c Confirm deletion, revoke the remote link, clear local credentials/upload associations, and preserve recorded activity points.
 - [x] X6.1a Add a localized public safety contact.
 - [x] X6.1b Document environment, report handling and launch operations.
 - [ ] X6.1c Run local Supabase RLS, Realtime, Storage and cron checks. **Owner: user**
 - [ ] X6.1d Select production hosting/domain/project and tile/geocoding providers; complete legal, Play Console, monitoring and abuse-owner decisions. The owner chose to keep the current public OSRM driving endpoint for now, with its sport-suitability limitation documented.
 
+Android beacon history is local to encrypted device storage; no account-backed recovery exists. Clearing app data can remove owner control of an unexpired beacon, which then relies on server expiry and stale-beacon cleanup.
+
 ## Phase 7 — Verification and launch gates
 
 - [x] V7.1 Run Android unit coverage for privacy zones, GeoFix handling, elapsed time, measured speed, and adaptive location/upload cadence.
-- [x] V7.2 Run Room MigrationTestHelper v1→v7; verify preserved data, monotonic sequences across 51 points, upload cutoff, a 50-point batch cap and pending count on Pixel Fold / Android 17.
+- [x] V7.2 Run Room MigrationTestHelper v1→v7; verify preserved data, monotonic sequences across 51 points, upload cutoff, a 50-point batch cap, dashboard projection, revocation retry and activity-point preservation on Pixel Fold / Android 17.
 - [x] V7.3 Build Next.js, statically type-check Edge Functions and smoke-check `/` and `/go`.
 - [ ] V7.4 Run local Supabase migrations and verify RLS, Realtime, Storage and cron. **Owner: user**
 - [x] V7.5a Add and run mocked Playwright checks for lifecycle states, polling recovery/dedupe, link rotation, chat XSS/rate-limit feedback and gallery URL refresh.
 - [ ] V7.5b Run backend idempotency/bad-data/load probes, real backend reconnect/moderation checks and low-end-device review. The route-suitability warning is present in the route-candidate panel and `:feature:route:compileDebugKotlin` passes. A Compose UI assertion could not run because Espresso fails before the assertion on Android 17 with `NoSuchMethodException: android.hardware.input.InputManager.getInstance`; interactive warning visibility remains unverified. Android route candidates still use OSRM `/driving` for every sport. Mobile Lighthouse was run against the local production build with mocked Supabase: home 96/100 performance, 100 accessibility, 100 best practices, 100 SEO; viewer 94/100 performance, 100 accessibility, 96 best practices, 50 SEO (expected from `noindex`). The available Android 17 emulator has no host KVM and forces a requested 1 GB RAM profile to 4 GB, so it does not qualify as a low-end-device check.
 - [ ] V7.6 Complete field/battery tests and staging/production privacy, Play Console, provider, monitoring and abuse-response gates.
 
-Verification: Android unit tests (including adaptive location/upload cadence thresholds, publisher cadence-change rescheduling, 50-point batch limits, privacy-delay waiting, and rate-limit retry preservation) and both Room instrumentation tests pass; Node tests pass; twelve mocked Chromium E2E tests pass. The E2E fixture builds and runs the production Next app against a fake Supabase HTTP API. It does not verify a real Supabase deployment. The Supabase CLI is absent and Docker daemon access is denied in this environment; local backend verification is left to the owner.
+Verification: Android unit tests (including adaptive location/upload cadence thresholds, publisher cadence-change rescheduling, 50-point batch limits, privacy-delay waiting, and rate-limit retry preservation) and all three Room instrumentation tests pass (migration preservation, beacon batching/dashboard projection, and remote-revoke retry with local activity-point preservation); Node tests pass; twelve mocked Chromium E2E tests pass. The E2E fixture builds and runs the production Next app against a fake Supabase HTTP API. It does not verify a real Supabase deployment. The Supabase CLI is absent and Docker daemon access is denied in this environment; local backend verification is left to the owner.
