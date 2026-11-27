@@ -90,7 +90,7 @@ The web viewer accepts an optional `battery` field from snapshot, backfill and R
 ## Phase 7 — Verification and launch gates
 
 - [x] V7.1 Run Android unit coverage for privacy zones, GeoFix handling, elapsed time, measured speed, and adaptive location/upload cadence.
-- [x] V7.2 Run Room MigrationTestHelper v1→v7; verify preserved data, sequence order, upload cutoff, batch limits and pending counts on Pixel Fold / Android 17.
+- [x] V7.2 Run Room MigrationTestHelper v1→v7; verify preserved data, monotonic sequences across 51 points, upload cutoff, a 50-point batch cap and pending count on Pixel Fold / Android 17.
 - [x] V7.3 Build Next.js, statically type-check Edge Functions and smoke-check `/` and `/go`.
 - [ ] V7.4 Run local Supabase migrations and verify RLS, Realtime, Storage and cron. **Owner: user**
 - [x] V7.5a Add and run mocked Playwright checks for lifecycle states, polling recovery/dedupe, link rotation, chat XSS/rate-limit feedback and gallery URL refresh.
