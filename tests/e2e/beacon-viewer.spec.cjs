@@ -102,11 +102,36 @@ test("rotates a broadcaster link without rekeying its offline queue", async ({ p
 // Confirms untrusted chat markup is rendered as plain text.
 test("renders chat messages without interpreting HTML", async ({ page }) => {
   const unsafeText = "<img src=x onerror=window.__xss=true>";
+  await page.route("**/rest/v1/rpc/get_chat", (route) => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify([{
+      id: "150a5e19-2932-477d-980e-c48d6a613f06", sender_kind: "viewer", sender_name: "Test viewer",
+      body: unsafeText, created_at: new Date().toISOString()
+    }])
+  }));
   await page.goto(`/b/${slugFor("c")}`);
   await page.getByRole("button", { name: "Open chat" }).click();
   await expect(page.locator(".beacon-chat-message p")).toHaveText(unsafeText);
   await expect(page.locator(".beacon-chat-message img")).toHaveCount(0);
   expect(await page.evaluate(() => window.__xss ?? false)).toBe(false);
+});
+
+
+// Confirms the viewer sees the localized response to chat rate limiting.
+test("shows rate-limit feedback when sending chat", async ({ page }) => {
+  await page.route("**/rest/v1/rpc/get_chat", (route) => route.fulfill({
+    status: 200, contentType: "application/json", body: "[]"
+  }));
+  await page.route("**/functions/v1/beacon-chat", (route) => route.fulfill({
+    status: 429, contentType: "application/json", body: JSON.stringify({ error: "rate_limited" })
+  }));
+  await page.goto(`/b/${slugFor("c")}`);
+  await page.getByRole("button", { name: "Open chat" }).click();
+  await page.getByLabel("Display name").fill("Test viewer");
+  await page.getByLabel("Message").fill("Hello");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.locator(".beacon-chat-error")).toHaveText("Please wait before sending another message.");
 });
 
 // Confirms an expired gallery URL triggers a refresh and loads its replacement.

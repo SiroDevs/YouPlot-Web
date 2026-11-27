@@ -1,0 +1,92 @@
+# YouPlot Live Beacon implementation tasks
+
+The work spans YouPlot-Android, YouPlot-Web, and `YouPlot-Web/supabase/`. Phase 0 hardening precedes beacon storage; backend contracts are implemented before Android and web clients. The source plan is `/home/sirodevs/Downloads/YouPlot_Live_Beacon_Web_Plan.md`.
+
+## Phase 0 — Android hardening
+
+- [x] A0.1 Remove unnecessary background-location and activity-recognition prompts.
+- [x] A0.2 Enable location foreground-service permissions; reduce Sentry location exposure.
+- [x] A0.3 Remove the Paystack secret from Android BuildConfig and ignore signing material.
+- [ ] A0.9 Revoke the former Paystack secret in its dashboard; no replacement key is planned.
+- [x] A0.4 Export Room schemas and preserve user data with migrations.
+- [x] A0.5 Make TrackingService the sole location collector; observe persisted state from the ViewModel.
+- [x] A0.6 Use timestamped GeoFix data, GPS speed, accuracy and jump filtering.
+- [x] A0.7 Keep stop verification and waypoint reminders with the service lifecycle.
+- [x] A0.8a Scrub coordinate-bearing Sentry errors and disable sampled performance traces.
+- [x] A0.8b Keep route/activity backups while excluding beacon tokens.
+- [x] A0.8c Verify signing material is ignored and absent from Git history.
+- [x] A0.8d Confirm the release keystore and password stayed private.
+
+The owner confirmed Paystack is not planned and the release keystore remained private. The old Paystack secret was compiled into an older build, so disable/revoke it before closing A0.9.
+
+## Phase 1 — Supabase backend source
+
+- [x] B1.1 Add Supabase CLI configuration and ordered migrations.
+- [x] B1.2 Add beacon, point, chat, moderation, media and create-rate-limit tables with RLS.
+- [x] B1.3 Add validated snapshot/backfill RPCs and private Realtime receive authorization.
+- [x] B1.4 Add beacon creation and point-ingest Edge Functions with hashed publish tokens and input bounds.
+- [x] B1.4a Enforce a per-beacon point token bucket with bounded burst/refill and Retry-After responses.
+- [x] B1.5a Add publish-token-authorized state and end functions with bounded retention.
+- [x] B1.5b Add stale-beacon ending and nightly pg_cron purge.
+- [x] B1.5c Delete Storage objects before cascading expired beacon rows.
+- [x] B1.7 Rotate the public slug with the publish token; invalidate the previous link.
+- [x] B4.2 Add a service-role-only global viewer blocklist and enforce it on chat sends.
+- [ ] B1.6 Run migrations on a local Supabase stack and verify RLS/security policies. **Owner: user**
+
+The migration and Edge Function source is under `supabase/`. The owner will run the local Supabase stack and migrations; this task tracker does not claim those runtime checks have passed.
+
+## Phase 2 — Android beacon
+
+- [x] A2.1 Add track-point/beacon Room entities and non-destructive migrations.
+- [x] A2.2 Persist full-fidelity service GeoFix records and monotonic beacon sequences.
+- [x] A2.3 Store publish tokens and share URLs in encrypted storage; add create/state/end/reset APIs.
+- [x] A2.4 Buffer offline points, batch uploads and retry through WorkManager.
+- [x] A2.5a Filter device-local privacy zones and migrate saved start-point settings.
+- [x] A2.5b Add privacy-zone controls to the start-point form.
+- [x] A2.5c Add explicit Go Live, delay, speed, status, share and stop controls.
+- [x] A2.5d Sync the foreground notification with live/paused/ended state.
+- [x] A2.6 Include planned waypoint ETAs in the route payload.
+- [x] A2.7 Add confirmed link rotation and update encrypted credentials.
+
+## Phase 3 — Web viewer
+
+- [x] W3.1 Add validated beacon DTOs and dynamic snapshot loading.
+- [x] W3.2 Add private Realtime subscription, sequence dedupe, reconnect backfill and polling fallback.
+- [x] W3.3 Add MapLibre route/trail/waypoints, freshness, status, stats and follow controls.
+- [x] W3.4 Add noindex metadata, location-free Open Graph preview and viewer security headers.
+
+## Phase 4 — Chat
+
+- [x] B4.1 Add chat, reports, rate limits and owner moderation Edge Functions.
+- [x] W4.1 Add text-only viewer chat, history, reporting and plain-text rendering.
+- [x] A4.1 Add owner chat-mode controls and viewer mute/delete actions.
+
+## Phase 5 — Gallery
+
+- [x] B5.1 Add the private media bucket, signed upload/read, commit validation and cleanup.
+- [x] W5.1 Add gallery, signed URL recovery, lightbox, map pins and live media updates.
+- [x] A5.1 Add resized, EXIF-stripped broadcaster uploads and gallery controls.
+
+## Phase 6 — Web broadcaster and launch preparation
+
+- [x] W6.1a Create browser beacons through the publish API and keep the owner token in session storage.
+- [x] W6.1b Collect foreground location, queue ordered points in IndexedDB and drain after reconnect.
+- [x] W6.1c Explain browser background limits; require a deliberate location-sharing action.
+- [x] W6.1d Rotate the browser share link without changing the offline queue key.
+- [x] A6.1a Add the dashboard entry and origin-restricted in-app beacon viewer.
+- [x] X6.1a Add a localized public safety contact.
+- [x] X6.1b Document environment, report handling and launch operations.
+- [ ] X6.1c Run local Supabase RLS, Realtime, Storage and cron checks. **Owner: user**
+- [ ] X6.1d Select production hosting/domain/project/tile provider and complete legal, Play Console, monitoring and abuse-owner decisions.
+
+## Phase 7 — Verification and launch gates
+
+- [x] V7.1 Run Android unit coverage for privacy zones, GeoFix handling, elapsed time and measured speed.
+- [x] V7.2 Run Room MigrationTestHelper v1→v7; verify preserved data, sequence order, upload cutoff, batch limits and pending counts on Pixel Fold / Android 17.
+- [x] V7.3 Build Next.js, statically type-check Edge Functions and smoke-check `/` and `/go`.
+- [ ] V7.4 Run local Supabase migrations and verify RLS, Realtime, Storage and cron. **Owner: user**
+- [x] V7.5a Add and run mocked Playwright checks for lifecycle states, polling recovery/dedupe, link rotation, chat XSS/rate-limit feedback and gallery URL refresh.
+- [ ] V7.5b Run backend idempotency/bad-data/load probes, real backend reconnect/moderation checks, Lighthouse and low-end-device review.
+- [ ] V7.6 Complete field/battery tests and staging/production privacy, Play Console, provider, monitoring and abuse-response gates.
+
+Verification: Android unit tests and both Room instrumentation tests pass; three Node tests pass; ten mocked Chromium E2E tests pass. The E2E fixture builds and runs the production Next app against a fake Supabase HTTP API. It does not verify a real Supabase deployment. The Supabase CLI is absent and Docker daemon access is denied in this environment; local backend verification is left to the owner.

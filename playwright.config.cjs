@@ -7,7 +7,7 @@ module.exports = defineConfig({
   expect: { timeout: 8_000 },
   use: {
     baseURL: "http://127.0.0.1:3100",
-    browserName: "firefox",
+    browserName: "chromium",
     headless: true
   },
   webServer: {

@@ -38,9 +38,9 @@ The web viewer also shows the configured support contact. The team must assign a
 
 ## Current verification and remaining launch decisions
 
-- `npm run build` and `npm test` succeed for the Next.js app; three Node tests cover rotated-link validation and offline queue-key persistence. Localhost browser smoke checks rendered `/` and `/go`. A static TypeScript check succeeds across all Edge Functions and shared modules using a temporary Deno globals shim; Deno runtime tests have not run.
+- `npm run build`, `npm test`, and `npm run test:e2e` pass. Three Node tests cover rotated-link validation and offline queue-key persistence; ten Chromium E2E cases cover lifecycle states, polling recovery/deduplication, browser link rotation, chat XSS/rate-limit feedback, and signed gallery URL recovery. E2E uses a mocked Supabase API, not a deployed project. Localhost smoke checks rendered `/` and `/go`. Static Edge Function TypeScript checking passed with a temporary Deno globals shim; Deno runtime tests have not run.
 - `./gradlew :app:testDebugUnitTest` passes. `./gradlew :app:connectedDebugAndroidTest` passes two Room tests on Pixel Fold / Android 17: v1→v7 data preservation and live point sequence/cutoff eligibility.
 - Supabase CLI and Deno are not installed in the current environment, and Docker socket access is denied. Migrations, Edge Functions, RLS, Realtime policies, Storage cleanup, cron, idempotency, malformed-input, and viewer-load probes have not run against a local or remote Supabase instance.
-- The web project has no Playwright setup. Mocked viewer states, reconnect/chat/gallery flows, Lighthouse, and low-end-device review remain unverified.
+- Mocked Playwright coverage passes for viewer states and selected reconnect/chat/gallery flows. Real backend behavior, Lighthouse, and low-end-device review remain unverified.
 - No production Supabase project or web domain is linked to this repository.
 - Production map provider, legal/privacy review, hosting, alerting, backup recovery, Play Console location foreground service declarations, and the abuse response owner remain launch tasks.
