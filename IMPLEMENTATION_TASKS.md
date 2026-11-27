@@ -50,6 +50,7 @@ The migration and Edge Function source is under `supabase/`. The owner will run 
 - [x] A2.7 Add confirmed link rotation and update encrypted credentials.
 - [x] A2.8 Adapt foreground location sampling for movement and battery level.
 - [x] A2.9 Flush point batches on the adaptive foreground cadence with delayed WorkManager recovery.
+- [x] A2.10 Add localized battery-reliability guidance with system battery and app-settings links.
 
 ## Phase 3 — Web viewer
 
