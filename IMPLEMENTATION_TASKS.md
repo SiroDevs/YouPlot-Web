@@ -31,10 +31,12 @@ The owner confirmed Paystack is not planned and the release keystore remained pr
 - [x] B1.5c Delete Storage objects before cascading expired beacon rows.
 - [x] B1.7 Rotate the public slug with the publish token; invalidate the previous link.
 - [ ] B1.8 Expose optional battery telemetry in viewer snapshot/backfill/Realtime point payloads. **Owner: user**
+- [ ] B1.9 Validate and honor the Android `expires_in_hours` field in `beacon-create` (1–168 hours), including the returned `expires_at`. **Owner: user**
+- [ ] B1.10 Decide and implement the backend lifecycle contract for one beacon link across multi-day plans. **Owner: user**
 - [x] B4.2 Add a service-role-only global viewer blocklist and enforce it on chat sends.
 - [ ] B1.6 Run migrations on a local Supabase stack and verify RLS/security policies. **Owner: user**
 
-The migration and Edge Function source is under `supabase/`. The owner will run the local Supabase stack and migrations; this task tracker does not claim those runtime checks have passed.
+The owner will implement and validate the Supabase work, including B1.8–B1.10, and run the local Supabase stack and migrations; this task tracker does not claim those runtime checks have passed.
 
 ## Phase 2 — Android beacon
 
@@ -51,6 +53,8 @@ The migration and Edge Function source is under `supabase/`. The owner will run 
 - [x] A2.8 Adapt foreground location sampling for movement and battery level.
 - [x] A2.9 Flush point batches on the adaptive foreground cadence with delayed WorkManager recovery.
 - [x] A2.10 Add localized battery-reliability guidance with system battery and app-settings links.
+- [x] A2.11 Add pre-start live opt-in; persist Go Live defaults for alias, expiry, delay, speed visibility, and chat mode in Android Settings. The app sends a validated `expires_in_hours` value; the current create function still fixes expiry at 24 hours pending B1.9.
+- [ ] A2.12 Support one share link across multi-day plans after the owner defines the B1.10 backend contract.
 
 ## Phase 3 — Web viewer
 

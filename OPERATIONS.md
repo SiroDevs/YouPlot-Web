@@ -38,6 +38,8 @@ The web viewer also shows the configured support contact. The team must assign a
 
 The web low-battery notice requires the public snapshot and backfill RPCs, and private Realtime point projection, to include the optional integer `battery` field from `beacon_points`. Older points may omit it. The viewer validates values from 0 to 100 and warns below 15%; add and security-review those projections in Supabase before relying on the warning.
 
+The Android broadcaster sends a validated `expires_in_hours` value (1–168) to `beacon-create`. The current Edge Function ignores it and always creates a 24-hour beacon, so the selected Android expiry will not take effect until the owner updates and verifies the function. Android currently creates one beacon per activity; one stable link across a multi-day plan needs a backend lifecycle contract and matching Android work.
+
 ## Current verification and remaining launch decisions
 
 - `npm run build`, `npm test`, and `npm run test:e2e` pass. Node test suites cover rotated-link validation, offline queue-key persistence, and optional battery DTO validation; twelve Chromium E2E cases cover lifecycle states, polling recovery/deduplication, low-battery warning thresholds, browser link rotation, chat XSS/rate-limit feedback, and signed gallery URL recovery. E2E uses a mocked Supabase API, not a deployed project. Localhost smoke checks rendered `/` and `/go`. Static Edge Function TypeScript checking passed with a temporary Deno globals shim; Deno runtime tests have not run.
