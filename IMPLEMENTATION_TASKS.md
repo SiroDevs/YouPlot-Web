@@ -101,7 +101,7 @@ Android beacon history is local to encrypted device storage; no account-backed r
 
 ## Phase 7 — Verification and launch gates
 
-- [x] V7.1 Run Android unit coverage for privacy zones, GeoFix handling, elapsed time, measured speed, and adaptive location/upload cadence.
+- [x] V7.1 Run Android unit coverage for privacy zones, GeoFix handling, elapsed time, measured speed, adaptive location/upload cadence, and stable route-local waypoint identities.
 - [x] V7.2 Run Room MigrationTestHelper v1→v7; verify preserved data, monotonic sequences across 51 points, upload cutoff, a 50-point batch cap, dashboard projection, revocation retry and activity-point preservation on Pixel Fold / Android 17.
 - [x] V7.3 Build Next.js, statically type-check Edge Functions and smoke-check `/` and `/go`.
 - [ ] V7.4 Run local Supabase migrations and verify RLS, Realtime, Storage and cron. **Owner: user**
