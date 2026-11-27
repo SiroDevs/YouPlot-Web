@@ -6,6 +6,7 @@ The work spans YouPlot-Android, YouPlot-Web, and `YouPlot-Web/supabase/`. Phase 
 
 - [x] A0.1 Remove unnecessary background-location and activity-recognition prompts.
 - [x] A0.2 Enable location foreground-service permissions; reduce Sentry location exposure.
+- [x] A0.10 Explain precise location and notification use before runtime prompts; request fine+coarse location together and `POST_NOTIFICATIONS` on Android 13+, with retry controls.
 - [x] A0.3 Remove the Paystack secret from Android BuildConfig and ignore signing material.
 - [ ] A0.9 Revoke the former Paystack secret in its dashboard; no replacement key is planned.
 - [x] A0.4 Export Room schemas and preserve user data with migrations.
