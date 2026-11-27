@@ -81,10 +81,11 @@ The web viewer accepts an optional `battery` field from snapshot, backfill and R
 - [x] W6.1c Explain browser background limits; require a deliberate location-sharing action.
 - [x] W6.1d Rotate the browser share link without changing the offline queue key.
 - [x] A6.1a Add the dashboard entry and origin-restricted in-app beacon viewer.
+- [x] A6.1b Warn route planners that the current OSRM driving profile may not suit every activity.
 - [x] X6.1a Add a localized public safety contact.
 - [x] X6.1b Document environment, report handling and launch operations.
 - [ ] X6.1c Run local Supabase RLS, Realtime, Storage and cron checks. **Owner: user**
-- [ ] X6.1d Select production hosting/domain/project, tile/routing/geocoding providers and sport profiles; complete legal, Play Console, monitoring and abuse-owner decisions.
+- [ ] X6.1d Select production hosting/domain/project and tile/geocoding providers; complete legal, Play Console, monitoring and abuse-owner decisions. The owner chose to keep the current public OSRM driving endpoint for now, with its sport-suitability limitation documented.
 
 ## Phase 7 — Verification and launch gates
 
@@ -93,7 +94,7 @@ The web viewer accepts an optional `battery` field from snapshot, backfill and R
 - [x] V7.3 Build Next.js, statically type-check Edge Functions and smoke-check `/` and `/go`.
 - [ ] V7.4 Run local Supabase migrations and verify RLS, Realtime, Storage and cron. **Owner: user**
 - [x] V7.5a Add and run mocked Playwright checks for lifecycle states, polling recovery/dedupe, link rotation, chat XSS/rate-limit feedback and gallery URL refresh.
-- [ ] V7.5b Run backend idempotency/bad-data/load probes, real backend reconnect/moderation checks, low-end-device review, and verify sport-appropriate routing after provider selection. Current Android route candidates use OSRM `/driving` for every sport. Mobile Lighthouse was run against the local production build with mocked Supabase: home 96/100 performance, 100 accessibility, 100 best practices, 100 SEO; viewer 94/100 performance, 100 accessibility, 96 best practices, 50 SEO (expected from `noindex`). The available Android 17 emulator has no host KVM and forces a requested 1 GB RAM profile to 4 GB, so it does not qualify as a low-end-device check.
+- [ ] V7.5b Run backend idempotency/bad-data/load probes, real backend reconnect/moderation checks, low-end-device review, and verify the route-suitability warning. Android route candidates still use OSRM `/driving` for every sport. Mobile Lighthouse was run against the local production build with mocked Supabase: home 96/100 performance, 100 accessibility, 100 best practices, 100 SEO; viewer 94/100 performance, 100 accessibility, 96 best practices, 50 SEO (expected from `noindex`). The available Android 17 emulator has no host KVM and forces a requested 1 GB RAM profile to 4 GB, so it does not qualify as a low-end-device check.
 - [ ] V7.6 Complete field/battery tests and staging/production privacy, Play Console, provider, monitoring and abuse-response gates.
 
-Verification: Android unit tests (including adaptive location/upload cadence thresholds and publisher cadence-change rescheduling) and both Room instrumentation tests pass; Node tests pass; twelve mocked Chromium E2E tests pass. The E2E fixture builds and runs the production Next app against a fake Supabase HTTP API. It does not verify a real Supabase deployment. The Supabase CLI is absent and Docker daemon access is denied in this environment; local backend verification is left to the owner.
+Verification: Android unit tests (including adaptive location/upload cadence thresholds, publisher cadence-change rescheduling, 50-point batch limits, privacy-delay waiting, and rate-limit retry preservation) and both Room instrumentation tests pass; Node tests pass; twelve mocked Chromium E2E tests pass. The E2E fixture builds and runs the production Next app against a fake Supabase HTTP API. It does not verify a real Supabase deployment. The Supabase CLI is absent and Docker daemon access is denied in this environment; local backend verification is left to the owner.
