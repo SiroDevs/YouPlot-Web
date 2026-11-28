@@ -2,6 +2,8 @@ import type { BeaconBrowserPoint, BeaconOwnerCredentials } from "@/application/d
 import { isBeaconSlug, parseBeaconOwnerCredentials } from "@/application/dtos/BeaconBroadcasterDto";
 import { createSupabaseBrowserClient } from "@/infrastructure/supabase/browser";
 
+export type BeaconRetentionHours = 0 | 1 | 24 | 168;
+
 // Creates, uploads, and ends beacons through the signed-in Revision 2 APIs.
 export class BeaconBroadcasterRepo {
   private readonly client = createSupabaseBrowserClient();
@@ -17,11 +19,12 @@ export class BeaconBroadcasterRepo {
     });
     const credentials = parseBeaconOwnerCredentials(payload, window.location.origin, clientRef);
     if (!credentials) throw new BeaconBroadcasterError("invalid_response", 502);
-    const { data, error } = await this.client.from("beacons").select("last_seq").eq("id", credentials.beaconId).single();
-    if (error || !isRecord(data) || !Number.isSafeInteger(data.last_seq)) {
+    const state = await this.invoke("beacon-state", { beacon_id: credentials.beaconId });
+    if (!isRecord(state) || typeof state.last_seq !== "number" ||
+      !Number.isSafeInteger(state.last_seq) || state.last_seq < 0) {
       throw new BeaconBroadcasterError("invalid_response", 502);
     }
-    return { ...credentials, nextSequence: Number(data.last_seq) + 1 };
+    return { ...credentials, nextSequence: state.last_seq + 1 };
   }
 
   async uploadPoints(beaconId: string, points: BeaconBrowserPoint[]): Promise<void> {
@@ -41,8 +44,8 @@ export class BeaconBroadcasterRepo {
     return { slug: data.slug, shareUrl: new URL(`/b/${data.slug}`, window.location.origin).toString() };
   }
 
-  async end(beaconId: string): Promise<void> {
-    await this.invoke("beacon-end", { beacon_id: beaconId, retain_hours: 24 });
+  async end(beaconId: string, retentionHours: BeaconRetentionHours = 168): Promise<void> {
+    await this.invoke("beacon-end", { beacon_id: beaconId, retain_hours: retentionHours });
   }
 
   private async invoke(functionName: string, body: Record<string, unknown>): Promise<unknown> {

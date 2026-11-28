@@ -100,3 +100,5 @@ $$;
 
 revoke all on function public.post_chat_message(text, text, uuid) from public, anon, authenticated;
 grant execute on function public.post_chat_message(text, text, uuid) to authenticated;
+
+notify pgrst, 'reload schema';

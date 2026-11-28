@@ -21,6 +21,7 @@ export function useBeaconLiveUpdates(snapshot: BeaconSnapshot) {
     ended_at: snapshot.beacon.ended_at,
     gallery_enabled: snapshot.beacon.gallery_enabled,
     stats: snapshot.beacon.stats,
+    delay_seconds: snapshot.beacon.delay_seconds,
     server_now: new Date().toISOString()
   });
   const [serverClockOffsetMs, setServerClockOffsetMs] = useState(0);
@@ -33,6 +34,7 @@ export function useBeaconLiveUpdates(snapshot: BeaconSnapshot) {
     let channel: RealtimeChannel | undefined;
     let pollTimer: ReturnType<typeof setTimeout> | undefined;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    let historyTimer: ReturnType<typeof setTimeout> | undefined;
     const stateTimer: ReturnType<typeof setInterval> = setInterval(() => void refreshLiveState(), 15_000);
     let retryCount = 0;
     let channelGeneration = 0;
@@ -40,6 +42,10 @@ export function useBeaconLiveUpdates(snapshot: BeaconSnapshot) {
     let cancelled = false;
     let beaconEnded = snapshot.beacon.status === "ended";
     let pollingEnabled = false;
+    let historyLoading = false;
+    let historyComplete = false;
+    let historySequence = 0;
+    const historyEndSequence = (snapshot.points[0]?.seq ?? snapshot.beacon.last_seq + 1) - 1;
 
     // Refreshes status and server time without loading the full point snapshot.
     async function refreshLiveState() {
@@ -64,7 +70,7 @@ export function useBeaconLiveUpdates(snapshot: BeaconSnapshot) {
 
     // Adds unseen sequence values and sorts them for stable trail rendering.
     const mergePoints = (incoming: BeaconPoint[]) => {
-      if (cancelled || beaconEnded) return;
+      if (cancelled) return;
       const freshPoints = incoming.filter((point) => !knownSequences.has(point.seq));
       if (freshPoints.length === 0) return;
       freshPoints.forEach((point) => knownSequences.add(point.seq));
@@ -97,6 +103,33 @@ export function useBeaconLiveUpdates(snapshot: BeaconSnapshot) {
         mergePoints(await repository.getPointsSince(snapshot.beacon.slug, lastSequence.current));
       } catch {
         schedulePolling();
+      }
+    }
+
+    // Loads older sequence pages to reconstruct the complete trail.
+    async function loadHistory() {
+      if (cancelled || historyLoading || historyComplete) return;
+      if (historyEndSequence <= 0) {
+        historyComplete = true;
+        return;
+      }
+      historyLoading = true;
+      try {
+        while (!cancelled && historySequence < historyEndSequence) {
+          const page = await repository.getPointsSince(snapshot.beacon.slug, historySequence);
+          if (cancelled) return;
+          if (page.length === 0) break;
+          mergePoints(page.filter((point) => point.seq <= historyEndSequence));
+          const nextSequence = page.at(-1)?.seq ?? historySequence;
+          if (nextSequence <= historySequence) break;
+          historySequence = nextSequence;
+          if (page.length < 1000) break;
+        }
+        historyComplete = true;
+      } catch {
+        if (!cancelled) historyTimer = setTimeout(() => void loadHistory(), 5000);
+      } finally {
+        historyLoading = false;
       }
     }
 
@@ -140,6 +173,10 @@ export function useBeaconLiveUpdates(snapshot: BeaconSnapshot) {
           } else {
             mergePoints([point]);
           }
+        }).on("broadcast", { event: "state" }, ({ payload }) => {
+          if (!cancelled && typeof payload?.gallery_enabled === "boolean") {
+            setLiveState((current) => ({ ...current, gallery_enabled: payload.gallery_enabled }));
+          }
         }).subscribe((status) => {
           if (cancelled || generation !== channelGeneration) return;
           if (status === "SUBSCRIBED") {
@@ -163,12 +200,14 @@ export function useBeaconLiveUpdates(snapshot: BeaconSnapshot) {
     }
 
     void refreshLiveState();
+    void loadHistory();
     void connect();
     return () => {
       cancelled = true;
       clearInterval(stateTimer);
       stopPolling();
       clearRetry();
+      if (historyTimer) clearTimeout(historyTimer);
       channelGeneration += 1;
       if (channel) void client.removeChannel(channel);
     };

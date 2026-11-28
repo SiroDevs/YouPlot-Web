@@ -14,15 +14,16 @@ Deno.serve(handler(["POST"], async (req) => {
   const body = await readJson(req, 1024);
   if (body.confirm !== "DELETE") throw new HttpError(400, "confirmation_required");
 
-  // 1. Photos of every beacon this user owns (SQL cascade would leave the files behind).
-  const { data: beacons, error } = await admin.from("beacons").select("id").eq("owner_id", user.id);
-  if (error) throw new HttpError(500, "internal_error");
-  try {
-    for (const b of beacons ?? []) await removeFolder(b.id as string);
-  } catch (e) {
-    console.error("account-delete storage", e instanceof Error ? e.message : String(e));
-    throw new HttpError(502, "storage_error");   // nothing destructive happened yet; safe to retry
-  }
+  // 1. Block new uploads and wait for in-flight Storage inserts before removing media.
+  const { error: profileError } = await admin.from("profiles")
+    .update({ deletion_requested_at: new Date().toISOString() }).eq("id", user.id);
+  if (profileError) throw new HttpError(500, "internal_error");
+  const { error: closeError } = await admin.rpc("close_beacon_media_uploads", {
+    p_owner_id: user.id,
+    p_beacon_id: null,
+  });
+  if (closeError) throw new HttpError(500, "internal_error");
+  await removeOwnedBeaconMedia(user.id);
 
   // 2. Anonymise chat messages this user wrote on other people's beacons.
   const { error: anonErr } = await admin.rpc("anonymize_user_messages", { p_user: user.id });
@@ -37,3 +38,29 @@ Deno.serve(handler(["POST"], async (req) => {
 
   return json(req, { deleted: true });
 }));
+
+
+// Deletes owner media in stable pages so PostgREST row limits cannot skip old beacons.
+async function removeOwnedBeaconMedia(ownerId: string): Promise<void> {
+  let afterId: string | null = null;
+  while (true) {
+    let query = admin.from("beacons").select("id").eq("owner_id", ownerId);
+    if (afterId) query = query.gt("id", afterId);
+    const { data, error } = await query.order("id", { ascending: true }).limit(BEACON_PAGE_SIZE);
+    if (error) throw new HttpError(500, "internal_error");
+
+    const beacons = data ?? [];
+    if (beacons.length === 0) return;
+    const lastId = beacons[beacons.length - 1].id as string;
+    try {
+      for (const beacon of beacons) await removeFolder(beacon.id as string);
+    } catch (error) {
+      console.error("account-delete storage", error instanceof Error ? error.message : String(error));
+      throw new HttpError(502, "storage_error");
+    }
+    if (beacons.length < BEACON_PAGE_SIZE) return;
+    afterId = lastId;
+  }
+}
+
+const BEACON_PAGE_SIZE = 250;

@@ -30,6 +30,7 @@ export class BeaconLiveRepo {
       chat_mode: snapshot.beacon.chat_mode,
       gallery_enabled: snapshot.beacon.gallery_enabled,
       stats: snapshot.beacon.stats,
+      delay_seconds: snapshot.beacon.delay_seconds,
       last_point_at: snapshot.beacon.last_point_at,
       paused_at: snapshot.beacon.paused_at,
       ended_at: snapshot.beacon.ended_at,

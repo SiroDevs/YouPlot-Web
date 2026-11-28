@@ -12,4 +12,8 @@
 .beacon-broadcaster-wake-lock { color: #53615a; font-size: 0.875rem; }
 .beacon-broadcaster-error { color: #8a3b32; }
 .beacon-broadcaster-end { border-color: #8a3b32 !important; color: #8a3b32 !important; }
+.beacon-broadcaster-retention { display: grid; gap: 8px; border: 1px solid #dce3de; border-radius: 3px; padding: 12px; }
+.beacon-broadcaster-retention p { margin: 0; }
+.beacon-broadcaster-retention label { display: flex; align-items: center; gap: 8px; }
+.beacon-broadcaster-retention-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 @media (max-width: 560px) { .beacon-broadcaster-card { padding: 14px; } }

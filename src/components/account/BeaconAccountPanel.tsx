@@ -4,7 +4,6 @@ import { useState } from "react";
 import { BeaconAccountRepo } from "@/infrastructure/repos/BeaconAccountRepo";
 import { useBeaconAccount } from "@/hooks/useBeaconAccount";
 import { messages } from "@/lib/i18n/messages";
-import { clearBeaconLocalData } from "@/infrastructure/repos/BeaconLocalData";
 
 const copy = messages.en.account;
 type AccountPurpose = "chat" | "broadcast" | "manage";
@@ -80,7 +79,6 @@ export function BeaconAccountPanel({ purpose }: Readonly<{ purpose: AccountPurpo
     setFailed(false);
     try {
       await new BeaconAccountRepo().deleteAccount();
-      await clearBeaconLocalData();
     } catch {
       setFailed(true);
     } finally {

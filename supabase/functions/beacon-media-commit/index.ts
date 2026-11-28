@@ -2,9 +2,9 @@
 // Auth: owner. The client has ALREADY uploaded the image to Storage with its own JWT:
 //     beacon-media/<beacon_id>/<media_id>.<jpg|png|webp>        (required)
 //     beacon-media/<beacon_id>/<media_id>_t.jpg                  (optional thumbnail, set has_thumb=true)
-// This function verifies the file, enforces the plan's photo cap, and inserts the gallery row.
+// This function verifies the file and atomically enforces the plan's photo cap and inserts metadata.
 // Body: { beacon_id, media_id, mime, width?, height?, lat?, lng?, caption?, taken_at?, has_thumb? }
-import { admin, enforceRateLimit, ownedBeacon, planFor, requireUser } from "../_shared/clients.ts";
+import { admin, enforceRateLimit, ownedBeacon, requireUser } from "../_shared/clients.ts";
 import { HttpError, handler, json, readJson } from "../_shared/http.ts";
 import { bool, int, isLat, isLng, oneOf, text, uuid, bad } from "../_shared/validate.ts";
 import { BUCKET } from "../_shared/storage.ts";
@@ -39,79 +39,103 @@ Deno.serve(handler(["POST"], async (req) => {
 
   let takenAt: string | null = null;
   if (body.taken_at !== undefined && body.taken_at !== null) {
-    const t = typeof body.taken_at === "number" ? body.taken_at : Date.parse(String(body.taken_at));
-    if (!Number.isFinite(t) || t > Date.now() + 5 * 60e3 || t < Date.now() - 366 * 24 * 3600e3) throw bad("taken_at");
-    takenAt = new Date(t).toISOString();
+    const timestamp = typeof body.taken_at === "number" ? body.taken_at : Date.parse(String(body.taken_at));
+    if (!Number.isFinite(timestamp) || timestamp > Date.now() + 5 * 60e3 || timestamp < Date.now() - 366 * 24 * 3600e3) {
+      throw bad("taken_at");
+    }
+    takenAt = new Date(timestamp).toISOString();
   }
 
-  // Idempotent: a retried commit returns the existing row.
-  const { data: existing } = await admin.from("beacon_media").select("id").eq("id", mediaId).maybeSingle();
-  if (existing) return json(req, { id: mediaId, existing: true });
+  const { data: existing, error: existingError } = await admin
+    .from("beacon_media").select("id, beacon_id").eq("id", mediaId).maybeSingle();
+  if (existingError) throw new HttpError(500, "internal_error");
+  if (existing) {
+    if (existing.beacon_id !== beaconId) throw new HttpError(409, "media_id_conflict");
+    return json(req, { id: mediaId, existing: true });
+  }
 
-  // Verify the uploaded object really exists and is what the client says it is.
   const fileName = `${mediaId}.${EXT[mime]}`;
   const path = `${beaconId}/${fileName}`;
-  const { data: files, error: listErr } = await admin.storage.from(BUCKET).list(beaconId, { limit: 20, search: mediaId });
-  if (listErr) throw new HttpError(502, "storage_error");
+  const { data: files, error: listError } = await admin.storage.from(BUCKET)
+    .list(beaconId, { limit: 20, search: mediaId });
+  if (listError) throw new HttpError(502, "storage_error");
   // deno-lint-ignore no-explicit-any
-  const obj = (files ?? []).find((f: any) => f.name === fileName);
-  if (!obj) throw new HttpError(409, "upload_missing");
+  const object = (files ?? []).find((file: any) => file.name === fileName);
+  if (!object) throw new HttpError(409, "upload_missing");
 
-  const bytes = Number(obj.metadata?.size ?? 0);
-  const realMime = String(obj.metadata?.mimetype ?? "");
+  const bytes = Number(object.metadata?.size ?? 0);
+  const realMime = String(object.metadata?.mimetype ?? "");
   const discard = async () => {
-    const paths = [path, `${beaconId}/${mediaId}_t.jpg`];
-    await admin.storage.from(BUCKET).remove(paths);
+    await admin.storage.from(BUCKET).remove([path, `${beaconId}/${mediaId}_t.jpg`]);
   };
-
   if (!bytes || bytes > MAX_BYTES || realMime !== mime) {
     await discard();
     throw new HttpError(422, "invalid_file");
   }
 
-  // Plan cap.
-  const plan = await planFor(user.id);
-  const { count, error: cntErr } = await admin
-    .from("beacon_media")
-    .select("id", { count: "exact", head: true })
-    .eq("beacon_id", beaconId)
-    .is("deleted_at", null);
-  if (cntErr) throw new HttpError(500, "internal_error");
-  if ((count ?? 0) >= plan.max_media_per_beacon) {
+  const thumbPath = hasThumb
+    ? await findThumbnail(beaconId, mediaId, files ?? [])
+    : null;
+  const { data, error } = await admin.rpc("commit_beacon_media", {
+    p_owner_id: user.id,
+    p_beacon_id: beaconId,
+    p_media_id: mediaId,
+    p_storage_path: path,
+    p_thumb_path: thumbPath,
+    p_mime: mime,
+    p_bytes: bytes,
+    p_width: width ?? null,
+    p_height: height ?? null,
+    p_lat: lat,
+    p_lng: lng,
+    p_caption: caption ?? null,
+    p_taken_at: takenAt,
+  });
+  if (error) return handleCommitError(error, discard);
+  return json(req, data, data.existing ? 200 : 201);
+}));
+
+// Finds the optional thumbnail object and returns its private Storage path.
+async function findThumbnail(
+  beaconId: string,
+  mediaId: string,
+  files: Array<{ name: string }>,
+): Promise<string | null> {
+  const thumbName = `${mediaId}_t.jpg`;
+  let found = files.some((file) => file.name === thumbName);
+  if (!found) {
+    const { data, error } = await admin.storage.from(BUCKET)
+      .list(beaconId, { limit: 20, search: `${mediaId}_t` });
+    if (error) throw new HttpError(502, "storage_error");
+    found = (data ?? []).some((file: { name: string }) => file.name === thumbName);
+  }
+  if (!found) return null;
+  return `${beaconId}/${thumbName}`;
+}
+
+// Maps deterministic database rejections and removes uncommitted uploads.
+async function handleCommitError(
+  error: { code?: string; message?: string },
+  discard: () => Promise<void>,
+): Promise<Response> {
+  const code = error.code ?? "";
+  const message = error.message ?? "";
+  if (code === "PT403" && message === "media_limit") {
     await discard();
     throw new HttpError(403, "media_limit");
   }
-
-  let thumbPath: string | null = null;
-  if (hasThumb) {
-    const thumbName = `${mediaId}_t.jpg`;
-    const found = (files ?? []).some((f: { name: string }) => f.name === thumbName);
-    if (found) {
-      thumbPath = `${beaconId}/${thumbName}`;
-    } else {
-      const { data: tl } = await admin.storage.from(BUCKET).list(beaconId, { limit: 20, search: `${mediaId}_t` });
-      if ((tl ?? []).some((f: { name: string }) => f.name === thumbName)) thumbPath = `${beaconId}/${thumbName}`;
-    }
+  if (code === "PT409" && message === "media_id_conflict") {
+    await discard();
+    throw new HttpError(409, "media_id_conflict");
   }
-
-  const { error } = await admin.from("beacon_media").insert({
-    id: mediaId,
-    beacon_id: beaconId,
-    storage_path: path,
-    thumb_path: thumbPath,
-    mime,
-    bytes,
-    width: width ?? null,
-    height: height ?? null,
-    lat,
-    lng,
-    caption: caption ?? null,
-    taken_at: takenAt,
-  });
-  if (error) {
-    console.error("media insert", error.message);
-    throw new HttpError(500, "internal_error");
+  if (code === "PT404" && message === "not_found") {
+    await discard();
+    throw new HttpError(404, "not_found");
   }
-
-  return json(req, { id: mediaId, existing: false }, 201);
-}));
+  if (code === "PT410" && message === "gone") {
+    await discard();
+    throw new HttpError(410, "gone");
+  }
+  console.error("media commit", code, message);
+  throw new HttpError(500, "internal_error");
+}

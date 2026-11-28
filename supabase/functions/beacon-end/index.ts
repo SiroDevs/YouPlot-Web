@@ -15,9 +15,15 @@ Deno.serve(handler(["POST"], async (req) => {
 
   const beacon = await ownedBeacon(beaconId, user.id);
   const plan = await planFor(user.id);
-  const retain = int(body.retain_hours, "retain_hours", { min: 0, max: 720, fallback: 24 })!;
+  const retain = int(body.retain_hours, "retain_hours", { min: 0, max: 720, fallback: 168 })!;
 
   if (retain === 0) {
+    const { error: closeError } = await admin.rpc("close_beacon_media_uploads", {
+      p_owner_id: user.id,
+      p_beacon_id: beaconId,
+    });
+    if (closeError) throw new HttpError(500, "internal_error");
+
     try {
       await removeFolder(beaconId);
     } catch (e) {

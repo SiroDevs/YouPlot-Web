@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ownerQueueSlug, type BeaconOwnerCredentials } from "@/application/dtos/BeaconBroadcasterDto";
-import { BeaconBroadcasterError, BeaconBroadcasterRepo } from "@/infrastructure/repos/BeaconBroadcasterRepo";
+import { BeaconBroadcasterError, BeaconBroadcasterRepo, type BeaconRetentionHours } from "@/infrastructure/repos/BeaconBroadcasterRepo";
 import { BeaconOfflineQueue } from "@/infrastructure/repos/BeaconOfflineQueue";
 import { useBeaconAccount } from "@/hooks/useBeaconAccount";
 import { acquireWakeLock, FLUSH_INTERVAL_MILLIS, GEOLOCATION_OPTIONS, idleState, OWNER_SESSION_KEY,
@@ -121,23 +121,24 @@ export function useBeaconBroadcaster() {
     }
   }, []);
 
-  const end = useCallback(async () => {
+  const end = useCallback(async (retentionHours: BeaconRetentionHours = 168): Promise<boolean> => {
     const owner = ownerRef.current;
     const repo = repoRef.current;
     const queue = queueRef.current;
-    if (!owner || !repo) return;
-    if (!navigator.onLine) { setState((current) => ({ ...current, error: "connect_to_end" })); return; }
+    if (!owner || !repo) return false;
+    if (!navigator.onLine) { setState((current) => ({ ...current, error: "connect_to_end" })); return false; }
     await flushQueue();
     const queueKey = ownerQueueSlug(owner);
-    if (queue && await queue.count(queueKey) > 0) return;
+    if (queue && await queue.count(queueKey) > 0) return false;
     try {
-      await repo.end(owner.beaconId);
+      await repo.end(owner.beaconId, retentionHours);
       if (queue) await queue.remove(queueKey, (await queue.list(queueKey, Number.MAX_SAFE_INTEGER)).map((point) => point.seq));
       ownerRef.current = null;
       try { sessionStorage.removeItem(OWNER_SESSION_KEY); } catch { /* The ended beacon is no longer resumed in this tab. */ }
       stopTracking(watchIdRef, wakeLockRef);
       setState((current) => ({ ...current, status: "ended", queuedCount: 0, error: null }));
-    } catch (error) { setState((current) => ({ ...current, error: toErrorCode(error) })); }
+      return true;
+    } catch (error) { setState((current) => ({ ...current, error: toErrorCode(error) })); return false; }
   }, [flushQueue]);
 
   useEffect(() => {

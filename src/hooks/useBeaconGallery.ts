@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import type { BeaconMedia } from "@/domain/models/entities/Beacon";
 import { BeaconGalleryRepo } from "@/infrastructure/repos/BeaconGalleryRepo";
+import { removeDeletedBeaconMedia } from "@/application/services/BeaconGalleryRealtime";
 import { createSupabaseBrowserClient, ensureAnonymousViewer } from "@/infrastructure/supabase/browser";
 
 // Loads gallery metadata and refreshes on private Realtime media events.
@@ -14,14 +15,17 @@ export function useBeaconGallery(slug: string, enabled: boolean) {
   const [hasNewMedia, setHasNewMedia] = useState(false);
   const repositoryRef = useRef<BeaconGalleryRepo | null>(null);
   const mediaRef = useRef(media);
+  const enabledRef = useRef(enabled);
+  enabledRef.current = enabled;
   const firstLoadRef = useRef(true);
   mediaRef.current = media;
 
   const refresh = useCallback(async () => {
     const repository = repositoryRef.current;
-    if (!repository) return;
+    if (!repository || !enabledRef.current) return;
     try {
       const nextMedia = await repository.getMedia(slug);
+      if (!enabledRef.current) return;
       if (!firstLoadRef.current && nextMedia.some((item) => !mediaRef.current.some((known) => known.id === item.id))) {
         setHasNewMedia(true);
       }
@@ -38,7 +42,9 @@ export function useBeaconGallery(slug: string, enabled: boolean) {
 
   useEffect(() => {
     if (!enabled) {
+      mediaRef.current = [];
       setMedia([]);
+      setHasNewMedia(false);
       setLoading(false);
       return;
     }
@@ -52,6 +58,13 @@ export function useBeaconGallery(slug: string, enabled: boolean) {
       if (!isConnected) void refresh();
     }, 15_000);
 
+    const removeMedia = (payload: unknown) => {
+      const nextMedia = removeDeletedBeaconMedia(mediaRef.current, payload);
+      if (nextMedia === mediaRef.current) return;
+      mediaRef.current = [...nextMedia];
+      setMedia(mediaRef.current);
+    };
+
     const connect = async () => {
       try {
         await ensureAnonymousViewer(client);
@@ -60,11 +73,12 @@ export function useBeaconGallery(slug: string, enabled: boolean) {
           .on("broadcast", { event: "media" }, ({ payload }) => {
             if (!isRecord(payload) || typeof payload.id !== "string" || !uuidPattern.test(payload.id)) return;
             if (payload.deleted === true) {
-              mediaRef.current = mediaRef.current.filter((item) => item.id !== payload.id);
-              setMedia(mediaRef.current);
+              removeMedia(payload);
             } else {
               void refresh();
             }
+          }).on("broadcast", { event: "media_deleted" }, ({ payload }) => {
+            removeMedia(payload);
           }).subscribe((status) => {
             if (cancelled) return;
             isConnected = status === "SUBSCRIBED";
@@ -85,7 +99,7 @@ export function useBeaconGallery(slug: string, enabled: boolean) {
     };
   }, [enabled, refresh, slug]);
 
-  return { media, loading, error, hasNewMedia, refresh, dismissNewMedia: () => setHasNewMedia(false) };
+  return { media: enabled ? media : [], loading, error, hasNewMedia, refresh, dismissNewMedia: () => setHasNewMedia(false) };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

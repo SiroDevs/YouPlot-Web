@@ -35,6 +35,20 @@ test("parses battery telemetry from a public snapshot", () => {
   assert.equal(parseBeaconSnapshot(snapshot, slug)?.points[0].battery, 12);
 });
 
+// Keeps a disabled gallery hidden in the validated viewer state.
+test("preserves a disabled gallery flag", () => {
+  const snapshot = {
+    beacon: {
+      slug, alias: "Walker", title: null, sport: null, status: "live", chat_mode: "off",
+      gallery_enabled: false, route: null, stats: null, show_speed: false, last_seq: 0,
+      last_point_at: null, paused_at: null, started_at: timestamp, ended_at: null
+    },
+    points: []
+  };
+
+  assert.equal(parseBeaconSnapshot(snapshot, slug)?.beacon.gallery_enabled, false);
+});
+
 // Preserves and validates plan-day progress from viewer stats.
 test("parses bounded multi-day plan progress", () => {
   const snapshot = {

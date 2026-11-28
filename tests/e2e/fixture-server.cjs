@@ -26,6 +26,26 @@ const mockSupabase = createServer(async (request, response) => {
     }));
     return;
   }
+  if (request.url === "/functions/v1/beacon-create") {
+    response.writeHead(201);
+    response.end(JSON.stringify({
+      beacon_id: "b4b3ef74-2bb7-42c1-a744-78ac253fa1b1",
+      slug: "w" + "b".repeat(21),
+      share_url: `http://127.0.0.1:3100/b/${"w" + "b".repeat(21)}`,
+      status: "live",
+      expires_at: new Date(Date.now() + 3_600_000).toISOString(),
+      existing: true
+    }));
+    return;
+  }
+  if (request.url === "/functions/v1/beacon-state") {
+    response.writeHead(200);
+    response.end(JSON.stringify({
+      status: "paused", visibility: "link", chat_mode: "off", gallery_enabled: false,
+      expires_at: new Date(Date.now() + 3_600_000).toISOString(), last_seq: 42
+    }));
+    return;
+  }
   if (request.url?.startsWith("/rest/v1/rpc/")) {
     const body = await readJson(request);
     const procedure = request.url.split("/").at(-1);
@@ -41,6 +61,7 @@ const mockSupabase = createServer(async (request, response) => {
         status: snapshot.beacon.status,
         chat_mode: snapshot.beacon.chat_mode,
         gallery_enabled: snapshot.beacon.gallery_enabled,
+        delay_seconds: snapshot.beacon.delay_seconds,
         last_point_at: snapshot.beacon.last_point_at,
         paused_at: snapshot.beacon.paused_at,
         ended_at: snapshot.beacon.ended_at,
@@ -49,6 +70,20 @@ const mockSupabase = createServer(async (request, response) => {
       return;
     }
     if (procedure === "get_points_since") {
+      const slug = String(body.p_slug ?? "");
+      if (slug.startsWith("h")) {
+        const snapshot = buildSnapshot(slug);
+        const timestamp = Date.parse(snapshot.beacon.last_point_at);
+        const points = [1, 2, 3].map((seq) => ({
+          seq, recorded_at: new Date(timestamp - (3 - seq) * 5_000).toISOString(),
+          lat: -1.286 + seq / 100_000, lng: 36.817, accuracy: 8,
+          speed: null, bearing: null, altitude: null, battery: null
+        }));
+        const sequence = Number(body.p_seq ?? 0);
+        response.writeHead(200);
+        response.end(JSON.stringify(points.filter((point) => point.seq > sequence).slice(0, 1000)));
+        return;
+      }
       response.writeHead(200);
       response.end("[]");
       return;
@@ -117,25 +152,33 @@ async function readJson(request) {
 function buildSnapshot(slug) {
   if (slug.startsWith("x")) return null;
   const now = new Date();
-  const status = slug.startsWith("p") ? "paused" : slug.startsWith("e") ? "ended" : "live";
+  const status = slug.startsWith("p") ? "paused" : slug.startsWith("e") || slug.startsWith("h") ? "ended" : "live";
   const chatMode = slug.startsWith("c") ? "members" : "off";
   const galleryEnabled = slug.startsWith("g");
-  const lastPointAt = slug.startsWith("s") ? new Date(now.getTime() - 3_900_000) : now;
+  const delaySeconds = slug.startsWith("d") ? 60 : 0;
+  const lastPointAgeMs = slug.startsWith("s") ? 3_900_000 : slug.startsWith("d") ? 50_000 : 0;
+  const lastPointAt = new Date(now.getTime() - lastPointAgeMs);
+  const timestamp = lastPointAt.toISOString();
+  const latestSequence = slug.startsWith("h") ? 1003 : 1;
+  const snapshotPoints = slug.startsWith("h")
+    ? [1002, 1003].map((seq) => ({ seq, recorded_at: new Date(lastPointAt.getTime() - (1003 - seq) * 5_000).toISOString(),
+      lat: -1.286 + seq / 100_000, lng: 36.817, accuracy: 8, speed: null, bearing: null,
+      altitude: null, battery: null }))
+    : [{ seq: 1, recorded_at: timestamp, lat: -1.2864, lng: 36.8172,
+      accuracy: 8, speed: null, bearing: null, altitude: null,
+      battery: slug.startsWith("b") ? 12 : slug.startsWith("q") ? 15 : null }];
   const pausedAt = status === "paused" ? now.toISOString() : null;
   const endedAt = status === "ended" ? now.toISOString() : null;
-  const timestamp = lastPointAt.toISOString();
   return {
     beacon: {
       slug, alias: "Test broadcaster", title: "Plan test activity", sport: "hiking", status,
       chat_mode: chatMode, gallery_enabled: galleryEnabled, route: null,
       stats: { dist_km: 1.2, elapsed_s: 600, eta_ms: now.getTime() + 3_600_000,
         next_wp: "Camp", plan_day: 2, plan_days: 4 },
-      show_speed: false, last_seq: 1, last_point_at: timestamp,
+      show_speed: false, delay_seconds: delaySeconds, last_seq: latestSequence, last_point_at: lastPointAt.toISOString(),
       paused_at: pausedAt, started_at: new Date(now.getTime() - 600_000).toISOString(), ended_at: endedAt
     },
-    points: [{ seq: 1, recorded_at: timestamp, lat: -1.2864, lng: 36.8172,
-      accuracy: 8, speed: null, bearing: null, altitude: null,
-      battery: slug.startsWith("b") ? 12 : slug.startsWith("q") ? 15 : null }]
+    points: snapshotPoints
   };
 }
 

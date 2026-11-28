@@ -33,7 +33,17 @@ export function BeaconAccountProvider({ children }: Readonly<{ children: React.R
       setSession(nextSession);
       setLoading(false);
     });
-    return () => subscription.unsubscribe();
+    function clearDeletedAccount() {
+      setSession(null);
+      setProfile(null);
+      setProfileLoading(false);
+      setLoading(false);
+    }
+    window.addEventListener("youplot-account-deleted", clearDeletedAccount);
+    return () => {
+      subscription.unsubscribe();
+      window.removeEventListener("youplot-account-deleted", clearDeletedAccount);
+    };
   }, []);
 
   const refreshProfile = useCallback(async () => {

@@ -69,6 +69,7 @@ export type BeaconSummary = {
   route: BeaconRoute | null;
   stats: BeaconStats | null;
   show_speed: boolean;
+  delay_seconds: number;
   last_seq: number;
   last_point_at: string | null;
   paused_at: string | null;
@@ -82,6 +83,6 @@ export type BeaconSnapshot = {
   points: BeaconPoint[];
 };
 
-export type BeaconLiveState = Pick<BeaconSummary, "status" | "last_point_at" | "paused_at" | "ended_at" | "chat_mode" | "gallery_enabled" | "stats"> & {
+export type BeaconLiveState = Pick<BeaconSummary, "status" | "last_point_at" | "paused_at" | "ended_at" | "chat_mode" | "gallery_enabled" | "stats" | "delay_seconds"> & {
   server_now: string;
 };

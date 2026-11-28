@@ -38,7 +38,6 @@ Deno.serve(handler(["POST"], async (req) => {
   await enforceRateLimit(`state:${beaconId}`, 60, 60, 10);
 
   const beacon = await ownedBeacon(beaconId, user.id);
-  if (beacon.status === "ended") throw new HttpError(410, "gone");
 
   const patch: Record<string, unknown> = {};
 
@@ -63,6 +62,9 @@ Deno.serve(handler(["POST"], async (req) => {
   const delay = int(body.delay_seconds, "delay_seconds", { min: 0, max: 3600, optional: true });
   if (delay !== undefined) patch.delay_seconds = delay;
 
+  const galleryEnabled = bool(body.gallery_enabled, "gallery_enabled", { optional: true });
+  if (galleryEnabled !== undefined) patch.gallery_enabled = galleryEnabled;
+
   const visibility = oneOf(body.visibility, "visibility", VISIBILITY, { optional: true });
   if (visibility) patch.visibility = visibility;
 
@@ -76,13 +78,25 @@ Deno.serve(handler(["POST"], async (req) => {
     }
   }
 
-  if (Object.keys(patch).length === 0) throw new HttpError(400, "nothing_to_update");
+  if (Object.keys(patch).length === 0) {
+    return json(req, {
+      slug: beacon.slug,
+      status: beacon.status,
+      visibility: beacon.visibility,
+      chat_mode: beacon.chat_mode,
+      gallery_enabled: beacon.gallery_enabled,
+      expires_at: beacon.expires_at,
+      last_seq: beacon.last_seq,
+      share_url: shareUrl(beacon.slug),
+    });
+  }
+  if (beacon.status === "ended") throw new HttpError(410, "gone");
 
   const { data, error } = await admin
     .from("beacons")
     .update(patch)
     .eq("id", beaconId)
-    .select("slug, status, visibility, chat_mode, expires_at")
+    .select("slug, status, visibility, chat_mode, gallery_enabled, expires_at, last_seq")
     .single();
   if (error || !data) {
     console.error("beacon-state update", error?.message);

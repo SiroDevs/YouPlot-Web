@@ -7,7 +7,7 @@ const sourceIds = { planned: "beacon-planned", trail: "beacon-trail", waypoints:
 // Adds route, trail, and waypoint layers after the base style finishes loading.
 export function addBeaconMapLayers(map: MapLibreMap, route: BeaconRoute | null, points: BeaconPoint[]) {
   map.addSource(sourceIds.planned, { type: "geojson", data: buildPlannedRoute(route) });
-  map.addSource(sourceIds.trail, { type: "geojson", data: buildActualTrail(points) });
+  map.addSource(sourceIds.trail, { type: "geojson", data: buildActualTrail(points, map.getZoom()) });
   map.addSource(sourceIds.waypoints, {
     type: "geojson", data: buildWaypointPoints(route?.waypoints)
   });
@@ -33,7 +33,7 @@ export function addBeaconMapLayers(map: MapLibreMap, route: BeaconRoute | null, 
 // Replaces the client-side GeoJSON for each newly received beacon snapshot.
 export function updateBeaconMapLayers(map: MapLibreMap, route: BeaconRoute | null, points: BeaconPoint[]) {
   getSource(map, sourceIds.planned)?.setData(buildPlannedRoute(route));
-  getSource(map, sourceIds.trail)?.setData(buildActualTrail(points));
+  getSource(map, sourceIds.trail)?.setData(buildActualTrail(points, map.getZoom()));
   getSource(map, sourceIds.waypoints)?.setData(buildWaypointPoints(route?.waypoints));
 }
 

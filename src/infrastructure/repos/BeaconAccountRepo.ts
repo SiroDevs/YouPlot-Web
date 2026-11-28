@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createSupabaseBrowserClient } from "@/infrastructure/supabase/browser";
+import { clearBeaconLocalData } from "@/infrastructure/repos/BeaconLocalData";
 
 // Owns email-code, Google OAuth, profile-name, and sign-out operations.
 export class BeaconAccountRepo {
@@ -56,7 +57,11 @@ export class BeaconAccountRepo {
   async deleteAccount(): Promise<void> {
     const { error } = await this.client.functions.invoke("account-delete", { body: { confirm: "DELETE" } });
     if (error) throw error;
-    const { error: signOutError } = await this.client.auth.signOut({ scope: "local" });
-    if (signOutError) throw signOutError;
+    try {
+      const { error: signOutError } = await this.client.auth.signOut({ scope: "local" });
+      if (signOutError) throw signOutError;
+    } finally {
+      await clearBeaconLocalData();
+    }
   }
 }

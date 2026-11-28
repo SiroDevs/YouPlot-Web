@@ -5,11 +5,13 @@ import type { Map as MapLibreMap, Marker } from "maplibre-gl";
 import type { BeaconMedia, BeaconPoint, BeaconSnapshot } from "@/domain/models/entities/Beacon";
 import { messages } from "@/lib/i18n/messages";
 import { getBeaconMapPositions } from "./BeaconMapData";
-import { addBeaconMapLayers, updateBeaconMapLayers } from "./BeaconMapLayers";
+import { getBeaconStaleWindowMs } from "./BeaconFreshness";
+import { getBeaconMarkerAnimationMs } from "./BeaconMarkerAnimation";
+import { addBeaconMapLayers } from "./BeaconMapLayers";
 import { useBeaconMediaPins } from "./useBeaconMediaPins";
+import { useBeaconMapLayers } from "./useBeaconMapLayers";
 
 const copy = messages.en.viewer;
-const staleAfterMs = 45_000;
 
 // Shows a route, live trail, and latest position on a configurable MapLibre style.
 export function BeaconMap({
@@ -27,13 +29,13 @@ export function BeaconMap({
   const markerRef = useRef<Marker | null>(null);
   const animationRef = useRef<number | null>(null);
   const mapLibreRef = useRef<typeof import("maplibre-gl") | null>(null);
-  const initialFrameRef = useRef(false);
   const [mapState, setMapState] = useState<"loading" | "ready" | "error">("loading");
   const [following, setFollowing] = useState(true);
   const [now, setNow] = useState(Date.now());
   useBeaconMediaPins(mapRef.current, mapState === "ready", media, onSelectMedia, focusedMediaId);
   const styleUrl = process.env.NEXT_PUBLIC_MAP_STYLE_URL?.trim();
   const latestPoint = points.at(-1);
+  const previousPoint = points.at(-2);
   const lastPointTime = snapshot.beacon.last_point_at ? Date.parse(snapshot.beacon.last_point_at) : 0;
   const elapsedSincePoint = Math.max(0, Math.floor((now + serverClockOffsetMs - lastPointTime) / 1000));
   const elapsedHours = Math.floor(elapsedSincePoint / 3600);
@@ -44,7 +46,9 @@ export function BeaconMap({
       : elapsedMinutes > 0 ? `${elapsedHours} ${copy.hoursShort} ${elapsedMinutes} ${copy.minutesShort}`
         : `${elapsedHours} ${copy.hoursShort}`;
   const isStale = snapshot.beacon.status === "live" && lastPointTime > 0 &&
-    now + serverClockOffsetMs - lastPointTime > staleAfterMs;
+    now + serverClockOffsetMs - lastPointTime > getBeaconStaleWindowMs(
+      latestPoint, previousPoint, snapshot.beacon.delay_seconds
+    );
   const freshnessText = snapshot.beacon.status === "live"
     ? lastPointTime === 0 ? copy.waitingForLocation
       : isStale ? copy.locationLastSeen.replace("{elapsed}", lastSeen) : copy.locationCurrent
@@ -64,6 +68,7 @@ export function BeaconMap({
     const bounds = positions.reduce((result, position) => result.extend(position), new mapLibre.LngLatBounds(positions[0], positions[0]));
     map.fitBounds(bounds, { padding: 48, maxZoom: 14, duration: 500 });
   }, [media, points, snapshot.beacon.route]);
+  useBeaconMapLayers({ map: mapRef.current, mapState, route: snapshot.beacon.route, points, frameKnownPositions });
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 15_000);
@@ -112,19 +117,8 @@ export function BeaconMap({
       activeMap?.remove();
       mapRef.current = null;
       mapLibreRef.current = null;
-      initialFrameRef.current = false;
     };
   }, [styleUrl]);
-
-  useEffect(() => {
-    const map = mapRef.current;
-    if (mapState !== "ready" || !map) return;
-    updateBeaconMapLayers(map, snapshot.beacon.route, points);
-    if (!initialFrameRef.current) {
-      frameKnownPositions();
-      initialFrameRef.current = true;
-    }
-  }, [frameKnownPositions, mapState, snapshot.beacon.route, points]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -153,10 +147,7 @@ export function BeaconMap({
     } else {
       const start = marker.getLngLat();
       const startedAt = performance.now();
-      const previousPoint = points.at(-2);
-      const recordedInterval = previousPoint
-        ? Date.parse(latestPoint.recorded_at) - Date.parse(previousPoint.recorded_at) : 5000;
-      const animationDuration = Math.max(500, Math.min(5000, recordedInterval || 5000));
+      const animationDuration = getBeaconMarkerAnimationMs(latestPoint, previousPoint);
       const animatePosition = (frameTime: number) => {
         const progress = Math.min((frameTime - startedAt) / animationDuration, 1);
         const eased = progress * (2 - progress);

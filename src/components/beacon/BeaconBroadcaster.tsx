@@ -7,12 +7,16 @@ import { useBeaconAccount } from "@/hooks/useBeaconAccount";
 import { BeaconAccountPanel } from "@/components/account/BeaconAccountPanel";
 
 const copy = messages.en.broadcaster;
+type RetentionWindow = 1 | 24 | 168;
 
 // Provides explicit browser location sharing with visible foreground limitations.
 export function BeaconBroadcaster() {
   const [alias, setAlias] = useState<string>(copy.aliasPlaceholder);
   const [copied, setCopied] = useState(false);
   const [resetting, setResetting] = useState(false);
+  const [showRetention, setShowRetention] = useState(false);
+  const [retentionHours, setRetentionHours] = useState<RetentionWindow>(168);
+  const [ending, setEnding] = useState(false);
   const broadcaster = useBeaconBroadcaster();
   const account = useBeaconAccount();
   const { state } = broadcaster;
@@ -34,6 +38,17 @@ export function BeaconBroadcaster() {
       setCopied(true);
     } catch {
       setCopied(false);
+    }
+  }
+
+  // Ends sharing with the selected replay window or confirms immediate deletion.
+  async function endBeacon(retainHours: RetentionWindow | 0) {
+    if (retainHours === 0 && !window.confirm(copy.retentionDeleteConfirm)) return;
+    setEnding(true);
+    try {
+      if (await broadcaster.end(retainHours)) setShowRetention(false);
+    } finally {
+      setEnding(false);
     }
   }
 
@@ -68,8 +83,23 @@ export function BeaconBroadcaster() {
       </div>}
       {isActive && <p>{copy.queuedPoints.replace("{count}", String(state.queuedCount))}</p>}
       {error && <p className="beacon-broadcaster-error" role="alert">{error}</p>}
-      {state.shareUrl && state.status !== "ended" && <button className="beacon-broadcaster-end" type="button"
-        onClick={() => void broadcaster.end()}>{copy.end}</button>}
+      {state.shareUrl && state.status !== "ended" && !showRetention && <button className="beacon-broadcaster-end" type="button"
+        onClick={() => setShowRetention(true)}>{copy.end}</button>}
+      {showRetention && <fieldset className="beacon-broadcaster-retention" disabled={ending}>
+        <legend>{copy.retentionTitle}</legend>
+        <p>{copy.retentionDescription}</p>
+        <label><input type="radio" name="beacon-retention" checked={retentionHours === 1}
+          onChange={() => setRetentionHours(1)} />{copy.retentionOneHour}</label>
+        <label><input type="radio" name="beacon-retention" checked={retentionHours === 24}
+          onChange={() => setRetentionHours(24)} />{copy.retentionOneDay}</label>
+        <label><input type="radio" name="beacon-retention" checked={retentionHours === 168}
+          onChange={() => setRetentionHours(168)} />{copy.retentionSevenDays}</label>
+        <div className="beacon-broadcaster-retention-actions">
+          <button type="button" onClick={() => void endBeacon(retentionHours)}>{ending ? copy.ending : copy.retentionKeep}</button>
+          <button type="button" className="beacon-broadcaster-end" onClick={() => void endBeacon(0)}>{copy.retentionDeleteNow}</button>
+          <button type="button" onClick={() => setShowRetention(false)}>{copy.retentionCancel}</button>
+        </div>
+      </fieldset>}
     </section>
   </main>;
 }

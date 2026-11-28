@@ -7,6 +7,10 @@ test("queues and retries a chat message after reconnecting", async ({ page, cont
   await page.route("**/rest/v1/rpc/get_chat", (route) => route.fulfill({
     status: 200, contentType: "application/json", body: "[]"
   }));
+  await page.route("**/rest/v1/profiles?**", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify([{ display_name: "Fixture Account", name_set: true }])
+  }));
   let attempts = 0;
   const clientMessageIds = [];
   await page.route("**/rest/v1/rpc/post_chat_message", async (route) => {
@@ -32,7 +36,7 @@ test("queues and retries a chat message after reconnecting", async ({ page, cont
   expect(attempts).toBe(0);
 
   await context.setOffline(false);
+  await expect.poll(() => attempts, { timeout: 6_000 }).toBe(3);
   await expect(page.locator(".beacon-chat-message p").filter({ hasText: "Back online" })).toHaveCount(1);
-  expect(attempts).toBe(3);
   expect(new Set(clientMessageIds).size).toBe(1);
 });

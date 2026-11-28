@@ -8,8 +8,27 @@ test("renders a live beacon", async ({ page }) => {
   await expect(page.locator(".beacon-plan-day").first()).toHaveText("Day 2 of 4");
   await expect(page.getByRole("region", { name: "Activity map" }).locator(".beacon-map-freshness"))
     .toHaveText("Location is current");
-  expect(response?.headers()["referrer-policy"]).toBe("no-referrer");
+  const headers = response?.headers() ?? {};
+  const contentSecurityPolicy = headers["content-security-policy"] ?? "";
+  expect(headers["referrer-policy"]).toBe("no-referrer");
+  expect(headers["x-content-type-options"]).toBe("nosniff");
+  expect(headers["permissions-policy"]).toContain("geolocation=()");
+  expect(headers["x-robots-tag"]).toBe("noindex, nofollow");
+  expect(contentSecurityPolicy).toContain("frame-ancestors 'none'");
+  expect(contentSecurityPolicy.split("; ").find((directive) => directive.startsWith("script-src ")))
+    .toBe("script-src 'self' 'unsafe-inline'");
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", "noindex, nofollow");
+});
+
+// Hides the viewer gallery and avoids requesting media URLs when disabled by the owner.
+test("hides a disabled gallery without requesting its media", async ({ page }) => {
+  let mediaRequests = 0;
+  page.on("request", (request) => {
+    if (request.url().includes("/api/beacon/")) mediaRequests++;
+  });
+  await page.goto(`/b/${slugFor("v")}`);
+  await expect(page.locator(".beacon-gallery")).toHaveCount(0);
+  expect(mediaRequests).toBe(0);
 });
 
 // Warns viewers when the latest broadcaster battery sample is below fifteen percent.
@@ -28,7 +47,15 @@ test("does not warn at fifteen percent battery", async ({ page }) => {
 test("renders a stale live beacon", async ({ page }) => {
   await page.goto(`/b/${slugFor("s")}`);
   await expect(page.locator(".beacon-status-live")).toHaveText("Live");
-  await expect(page.locator(".beacon-map-freshness")).toHaveText(/Last seen 1 hr \d+ min ago/);
+  await expect(page.getByRole("region", { name: "Activity map" }).locator(".beacon-map-freshness"))
+    .toHaveText(/Last seen 1 hr \d+ min ago/);
+});
+
+// Keeps a point inside the intentional device-side privacy delay marked current.
+test("accounts for the configured privacy delay in viewer freshness", async ({ page }) => {
+  await page.goto(`/b/${slugFor("d")}`);
+  await expect(page.getByRole("region", { name: "Activity map" }).locator(".beacon-map-freshness"))
+    .toHaveText("Location is current");
 });
 
 // Confirms paused and ended states retain their lifecycle timestamps.

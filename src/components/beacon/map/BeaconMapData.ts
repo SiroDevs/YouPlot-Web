@@ -12,9 +12,12 @@ export function buildPlannedRoute(route: BeaconRoute | null): BeaconMapCollectio
 }
 
 // Builds a bounded live trail and simplifies it after it exceeds two thousand points.
-export function buildActualTrail(points: BeaconPoint[]): BeaconMapCollection {
+export function buildActualTrail(points: BeaconPoint[], zoom = 14): BeaconMapCollection {
   const coordinates = points.map((point) => [point.lng, point.lat] as Position);
-  return lineCollection(coordinates.length > 2000 ? simplifyToLimit(coordinates, 2000) : coordinates);
+  const zoomLevel = Math.max(0, Math.min(24, zoom));
+  const tolerance = 0.00001 * 2 ** (14 - zoomLevel);
+  return lineCollection(coordinates.length > 2000
+    ? simplifyToLimit(coordinates, 2000, tolerance) : coordinates);
 }
 
 // Converts saved waypoints to labeled GeoJSON features.
@@ -68,8 +71,8 @@ function lineCollection(coordinates: Position[]): BeaconMapCollection {
 }
 
 // Reduces a trail to a point limit with distance-based simplification.
-function simplifyToLimit(coordinates: Position[], maximum: number): Position[] {
-  let tolerance = 0.00001;
+function simplifyToLimit(coordinates: Position[], maximum: number, initialTolerance: number): Position[] {
+  let tolerance = initialTolerance;
   let simplified = radialSimplify(coordinates, tolerance);
   while (simplified.length > maximum && tolerance < 1) {
     tolerance *= 2;

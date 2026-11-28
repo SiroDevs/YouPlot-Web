@@ -66,14 +66,14 @@ export async function enforceRateLimit(key: string, max: number, windowSeconds: 
 export async function ownedBeacon(beaconId: string, userId: string) {
   const { data, error } = await admin
     .from("beacons")
-    .select("id, owner_id, slug, status, expires_at, visibility, chat_mode")
+    .select("id, owner_id, slug, status, expires_at, visibility, chat_mode, gallery_enabled, last_seq")
     .eq("id", beaconId)
     .maybeSingle();
   if (error) throw new HttpError(500, "internal_error");
   if (!data || data.owner_id !== userId) throw new HttpError(404, "not_found");
   return data as {
     id: string; owner_id: string; slug: string; status: "live" | "paused" | "ended";
-    expires_at: string; visibility: string; chat_mode: string;
+    expires_at: string; visibility: string; chat_mode: string; gallery_enabled: boolean; last_seq: number;
   };
 }
 

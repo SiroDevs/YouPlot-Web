@@ -147,6 +147,8 @@ function parseBeacon(value: unknown, expectedSlug: string): BeaconSummary | null
   if (!(chatMode === "off" || chatMode === "owner_only" || chatMode === "members")) return null;
   const galleryEnabled = value.gallery_enabled === undefined ? true : value.gallery_enabled;
   if (typeof galleryEnabled !== "boolean") return null;
+  const delaySeconds = value.delay_seconds ?? 0;
+  if (!Number.isSafeInteger(delaySeconds) || (delaySeconds as number) < 0 || (delaySeconds as number) > 3600) return null;
   const isOwner = value.is_owner === true;
   if (typeof value.show_speed !== "boolean" || !Number.isSafeInteger(value.last_seq) ||
     (value.last_seq as number) < 0) return null;
@@ -170,6 +172,7 @@ function parseBeacon(value: unknown, expectedSlug: string): BeaconSummary | null
     route,
     stats,
     show_speed: value.show_speed,
+    delay_seconds: delaySeconds as number,
     last_seq: value.last_seq as number,
     last_point_at: value.last_point_at as string | null,
     paused_at: (value.paused_at ?? null) as string | null,
