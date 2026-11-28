@@ -10,9 +10,9 @@ The owner’s side bundle at `files/` revises broadcaster authentication to Supa
 - [x] C2.2 Move web chat posting, display names, reporting, and Realtime event handling to Revision 2 RPCs.
 - [x] C2.8 Add owner chat moderation controls for deleting messages and muting members.
 - [x] C2.3 Move `/go` broadcaster calls to signed-in sessions, a stable `client_ref`, resumable beacon creation, and server-backed sequence recovery.
-- [ ] C2.4 Add Android email/password, Google, secure session refresh, auth callback handling, and account deletion.
-- [ ] C2.5 Rebase the side Room model onto an additive v7→v8 migration, preserving activity and track-point data while making beacon state plan-scoped.
-- [ ] C2.6 Move Android beacon, chat, and media APIs from per-beacon tokens to authenticated Revision 2 functions/RPCs and Storage rules.
+- [x] C2.4 Add Android email/password, Google, secure session refresh, auth callback handling, and account deletion.
+- [x] C2.5 Rebase the side Room model onto an additive v7→v8 migration, preserving activity and track-point data while making beacon state plan-scoped.
+- [x] C2.6 Move Android beacon, chat, and media APIs from per-beacon tokens to authenticated Revision 2 functions/RPCs and Storage rules.
 - [ ] C2.7 Verify Android/Web clients against the owner’s merged/deployed Revision 2 backend; backend migration and RLS checks remain owner work.
 
 ## Phase 0 — Android hardening
@@ -56,7 +56,7 @@ The owner will implement and validate the Supabase work, including B1.8–B1.10,
 
 - [x] A2.1 Add track-point/beacon Room entities and non-destructive migrations.
 - [x] A2.2 Persist full-fidelity service GeoFix records and monotonic beacon sequences.
-- [x] A2.3 Store publish tokens and share URLs in encrypted storage; add create/state/end/reset APIs.
+- [x] A2.3 Store authenticated account sessions with Android Keystore encryption; add account-authorized beacon create/state/end/reset APIs.
 - [x] A2.4 Buffer offline points, batch uploads and retry through WorkManager.
 - [x] A2.5a Filter device-local privacy zones and migrate saved start-point settings.
 - [x] A2.5b Add privacy-zone controls to the start-point form.
@@ -68,7 +68,7 @@ The owner will implement and validate the Supabase work, including B1.8–B1.10,
 - [x] A2.9 Flush point batches on the adaptive foreground cadence with delayed WorkManager recovery.
 - [x] A2.10 Add localized battery-reliability guidance with system battery and app-settings links.
 - [x] A2.11 Add pre-start live opt-in; persist Go Live defaults for alias, expiry, delay, speed visibility, and chat mode in Android Settings. The app sends a validated `expires_in_hours` value; the current create function still fixes expiry at 24 hours pending B1.9.
-- [ ] A2.12 Support one share link across multi-day plans after the owner defines the B1.10 backend contract.
+- [x] A2.12 Keep one beacon identity, link, and sequence across activities in the same plan using stable `client_ref`; owner deployment must honor the Revision 2 contract.
 
 ## Phase 3 — Web viewer
 
@@ -80,6 +80,8 @@ The owner will implement and validate the Supabase work, including B1.8–B1.10,
 - [x] W3.6 Keep broadcaster branding, page metadata and Open Graph alt text in the English localization catalog.
 
 The web viewer accepts an optional `battery` field from snapshot, backfill and Realtime points. Add it to the public point projections in the Supabase read RPCs and Realtime payload before expecting the warning to appear; those backend changes and their security checks remain owner work.
+
+The Android app includes email/password and Google Credential Manager sign-in, encrypted refreshable sessions, the `youplot://auth/callback` deep link, profile naming, sign-out and account deletion. Beacon state is stored per plan, with a v7→v8 additive Room migration; beacon, chat and media owner calls use the signed-in account session. Configure the Google Web client ID in `local.properties` and allow the Android redirect in Supabase Auth before exercising those flows.
 
 ## Phase 4 — Chat
 
