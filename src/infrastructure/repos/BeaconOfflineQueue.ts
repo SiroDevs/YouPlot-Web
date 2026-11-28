@@ -42,6 +42,16 @@ export class BeaconOfflineQueue {
     return (await this.list(slug, Number.MAX_SAFE_INTEGER)).length;
   }
 
+  async clearAll(): Promise<void> {
+    this.memory.clear();
+    try {
+      const database = await this.database();
+      await completeTransaction(database, "readwrite", (store) => store.clear());
+    } catch {
+      // Browser storage may be unavailable.
+    }
+  }
+
   private async readStored(slug: string): Promise<QueuedPoint[]> {
     try {
       const database = await this.database();

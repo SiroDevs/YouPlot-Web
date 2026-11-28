@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import type { BeaconChatMessage } from "@/domain/models/entities/Beacon";
-import { parseRealtimeBeaconChatEvent } from "@/application/dtos/BeaconChatDto";
+import { parseRealtimeBeaconChatDeletion, parseRealtimeBeaconChatMessage } from "@/application/dtos/BeaconChatDto";
 import { BeaconChatError, BeaconChatRepo } from "@/infrastructure/repos/BeaconChatRepo";
 import { createSupabaseBrowserClient, ensureAnonymousViewer } from "@/infrastructure/supabase/browser";
 
@@ -23,14 +23,7 @@ export function useBeaconChat(slug: string, status: string) {
   const mergeMessages = useCallback((incoming: BeaconChatMessage[]) => {
     setMessages((current) => {
       const merged = new Map(current.map((message) => [message.id, message]));
-      incoming.forEach((message) => {
-        if (message.client_message_id) {
-          for (const [id, currentMessage] of merged) {
-            if (currentMessage.delivery && currentMessage.client_message_id === message.client_message_id) merged.delete(id);
-          }
-        }
-        merged.set(message.id, message);
-      });
+      incoming.forEach((message) => merged.set(message.id, message));
       return [...merged.values()].sort((left, right) => left.created_at.localeCompare(right.created_at));
     });
   }, []);
@@ -43,10 +36,9 @@ export function useBeaconChat(slug: string, status: string) {
     repositoryRef.current = repository;
     let cancelled = false;
     let channel: RealtimeChannel | undefined;
+    let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
     let isConnected = false;
-    const refreshTimer = status === "ended" ? undefined : setInterval(() => {
-      if (!isConnected) void loadLatest();
-    }, 15_000);
+    let connecting = false;
 
     async function loadLatest() {
       try {
@@ -63,19 +55,21 @@ export function useBeaconChat(slug: string, status: string) {
     }
 
     async function connect() {
-      if (status === "ended") return;
+      if (cancelled || status === "ended" || connecting) return;
+      connecting = true;
+      if (channel) await client.removeChannel(channel);
+      channel = undefined;
       try {
         await ensureAnonymousViewer(client);
+        await client.realtime.setAuth();
         if (cancelled) return;
         channel = client.channel(`beacon:${slug}`, { config: { private: true } })
           .on("broadcast", { event: "chat" }, ({ payload }) => {
-            const event = parseRealtimeBeaconChatEvent(payload);
-            if (!event) return;
-            if (event.kind === "deleted") {
-              setMessages((current) => current.filter((message) => message.id !== event.id));
-            } else {
-              mergeMessage(event.message);
-            }
+            const message = parseRealtimeBeaconChatMessage(payload);
+            if (message) mergeMessage(message);
+          }).on("broadcast", { event: "chat_deleted" }, ({ payload }) => {
+            const id = parseRealtimeBeaconChatDeletion(payload);
+            if (id) setMessages((current) => current.filter((message) => message.id !== id));
           }).subscribe((channelStatus) => {
             if (cancelled) return;
             isConnected = channelStatus === "SUBSCRIBED";
@@ -84,14 +78,27 @@ export function useBeaconChat(slug: string, status: string) {
           });
       } catch {
         if (!cancelled) setConnected(false);
+      } finally {
+        connecting = false;
       }
     }
+
+    const auth = client.auth.onAuthStateChange((event) => {
+      if (event === "INITIAL_SESSION") return;
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      reconnectTimer = setTimeout(() => void connect(), 100);
+    });
+    const refreshTimer = status === "ended" ? undefined : setInterval(() => {
+      if (!isConnected) void loadLatest();
+    }, 15_000);
 
     void loadLatest();
     void connect();
     return () => {
       cancelled = true;
       if (refreshTimer) clearInterval(refreshTimer);
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      auth.data.subscription.unsubscribe();
       if (channel) void client.removeChannel(channel);
       repositoryRef.current = null;
     };
@@ -99,7 +106,7 @@ export function useBeaconChat(slug: string, status: string) {
 
   const loadOlder = useCallback(async () => {
     const repository = repositoryRef.current;
-    const firstMessage = messagesRef.current.find((message) => !message.delivery);
+    const firstMessage = messagesRef.current[0];
     if (!repository || !firstMessage || !hasMore || loadingOlder) return;
     setLoadingOlder(true);
     try {
@@ -113,41 +120,32 @@ export function useBeaconChat(slug: string, status: string) {
     }
   }, [hasMore, loadingOlder, mergeMessages, slug]);
 
-  const sendMessage = useCallback(async (senderName: string, body: string) => {
+  const sendMessage = useCallback(async (body: string, senderName: string) => {
     const repository = repositoryRef.current;
     if (!repository) return false;
-    const clientMessageId = crypto.randomUUID();
-    const temporaryId = `pending-${clientMessageId}`;
-    mergeMessage({
-      id: temporaryId, client_message_id: clientMessageId, sender_kind: "viewer",
-      sender_name: senderName, body, created_at: new Date().toISOString(), delivery: "sending"
-    });
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      try {
-        const message = await repository.sendMessage({ slug, clientMessageId, senderName, body });
-        mergeMessage({ ...message, client_message_id: clientMessageId });
-        setError(null);
-        return true;
-      } catch (cause) {
-        const failure = cause instanceof BeaconChatError ? cause : new BeaconChatError("chat_unavailable", null);
-        if (failure.status !== null && (failure.status < 500 || failure.status === 429)) {
-          setError(failure.code);
-          break;
-        }
-        setError(failure.code);
-        if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 500 * 2 ** attempt));
-      }
+    const temporaryId = `pending-${crypto.randomUUID()}`;
+    mergeMessage({ id: temporaryId, sender_kind: "viewer", sender_name: senderName, body,
+      created_at: new Date().toISOString(), delivery: "sending" });
+    try {
+      const message = await repository.sendMessage(slug, body);
+      setMessages((current) => current.filter((item) => item.id !== temporaryId));
+      mergeMessage(message);
+      setError(null);
+      return true;
+    } catch (cause) {
+      const failure = cause instanceof BeaconChatError ? cause : new BeaconChatError("chat_unavailable", null);
+      setError(failure.code);
+      setMessages((current) => current.map((item) => item.id === temporaryId
+        ? { ...item, delivery: "failed" } : item));
+      return false;
     }
-    setMessages((current) => current.map((message) => message.id === temporaryId
-      ? { ...message, delivery: "failed" } : message));
-    return false;
   }, [mergeMessage, slug]);
 
   const reportMessage = useCallback(async (messageId: string) => {
     const repository = repositoryRef.current;
     if (!repository) return false;
     try {
-      await repository.reportMessage(slug, messageId);
+      await repository.reportMessage(messageId);
       setReported((current) => new Set(current).add(messageId));
       setError(null);
       return true;
@@ -155,7 +153,7 @@ export function useBeaconChat(slug: string, status: string) {
       setError(cause instanceof BeaconChatError ? cause.code : "report_unavailable");
       return false;
     }
-  }, [slug]);
+  }, []);
 
   return { messages, loading, loadingOlder, hasMore, connected, error, reported, loadOlder, sendMessage, reportMessage };
 }

@@ -26,22 +26,29 @@ function isCoordinate(latitude: unknown, longitude: unknown): boolean {
 
 // Converts one snapshot point only when every required field is valid.
 function parsePoint(value: unknown): BeaconPoint | null {
-  if (!isRecord(value) || !Number.isSafeInteger(value.seq) || (value.seq as number) < 1) return null;
-  if (typeof value.recorded_at !== "string" || !Number.isFinite(Date.parse(value.recorded_at))) return null;
+  if (!isRecord(value) || !Number.isSafeInteger(value.seq) || (value.seq as number) < 0) return null;
+  const timestamp = value.recorded_at ?? value.t;
+  if (typeof timestamp !== "number" && typeof timestamp !== "string") return null;
+  const parsedTime = new Date(timestamp);
+  if (!Number.isFinite(parsedTime.getTime())) return null;
+  const recordedAt = parsedTime.toISOString();
   if (!isCoordinate(value.lat, value.lng)) return null;
-  const optionalNumbers = [value.accuracy, value.speed, value.bearing, value.altitude];
-  if (optionalNumbers.some((field) => field !== null && !isFiniteNumber(field))) return null;
-  const battery = value.battery ?? null;
+  const accuracy = value.accuracy ?? value.acc ?? null;
+  const speed = value.speed ?? value.spd ?? null;
+  const bearing = value.bearing ?? value.brg ?? null;
+  const altitude = value.altitude ?? value.alt ?? null;
+  const battery = value.battery ?? value.bat ?? null;
+  if ([accuracy, speed, bearing, altitude].some((field) => field !== null && !isFiniteNumber(field))) return null;
   if (battery !== null && (!Number.isInteger(battery) || (battery as number) < 0 || (battery as number) > 100)) return null;
   return {
     seq: value.seq as number,
-    recorded_at: value.recorded_at,
+    recorded_at: recordedAt,
     lat: value.lat as number,
     lng: value.lng as number,
-    accuracy: value.accuracy as number | null,
-    speed: value.speed as number | null,
-    bearing: value.bearing as number | null,
-    altitude: value.altitude as number | null,
+    accuracy: accuracy as number | null,
+    speed: speed as number | null,
+    bearing: bearing as number | null,
+    altitude: altitude as number | null,
     battery: battery as number | null
   };
 }
@@ -84,13 +91,16 @@ function parseRoute(value: unknown): BeaconRoute | null {
     const waypoints = value.waypoints.map((waypoint) => {
       if (!isRecord(waypoint) || typeof waypoint.name !== "string" ||
         !isCoordinate(waypoint.lat, waypoint.lng)) return null;
-      if (waypoint.eta !== undefined && typeof waypoint.eta !== "string") return null;
+      const eta = waypoint.eta;
+      if (eta !== undefined && eta !== null && typeof eta !== "string" && !isFiniteNumber(eta)) return null;
+      const etaTime = typeof eta === "number" ? new Date(eta) : null;
+      if (etaTime && !Number.isFinite(etaTime.getTime())) return null;
       if (waypoint.order !== undefined && !isFiniteNumber(waypoint.order)) return null;
       return {
         name: waypoint.name,
         lat: waypoint.lat as number,
         lng: waypoint.lng as number,
-        ...(typeof waypoint.eta === "string" ? { eta: waypoint.eta } : {}),
+        ...(etaTime ? { eta: etaTime.toISOString() } : typeof eta === "string" ? { eta } : {}),
         ...(isFiniteNumber(waypoint.order) ? { order: waypoint.order } : {})
       };
     });
@@ -126,8 +136,10 @@ function parseBeacon(value: unknown, expectedSlug: string): BeaconSummary | null
     value.alias.trim().length === 0 || value.alias.length > 32) return null;
   if (!(value.status === "live" || value.status === "paused" || value.status === "ended")) return null;
   const chatMode = value.chat_mode ?? "off";
-  if (!(chatMode === "off" || chatMode === "owner_only" || chatMode === "viewers")) return null;
-  if (typeof value.gallery_enabled !== "boolean") return null;
+  if (!(chatMode === "off" || chatMode === "owner_only" || chatMode === "members")) return null;
+  const galleryEnabled = value.gallery_enabled === undefined ? true : value.gallery_enabled;
+  if (typeof galleryEnabled !== "boolean") return null;
+  const isOwner = value.is_owner === true;
   if (typeof value.show_speed !== "boolean" || !Number.isSafeInteger(value.last_seq) ||
     (value.last_seq as number) < 0) return null;
   if (typeof value.started_at !== "string" || !Number.isFinite(Date.parse(value.started_at))) return null;
@@ -146,7 +158,7 @@ function parseBeacon(value: unknown, expectedSlug: string): BeaconSummary | null
     sport: value.sport,
     status: value.status,
     chat_mode: chatMode,
-    gallery_enabled: value.gallery_enabled,
+    gallery_enabled: galleryEnabled,
     route,
     stats,
     show_speed: value.show_speed,
@@ -154,7 +166,8 @@ function parseBeacon(value: unknown, expectedSlug: string): BeaconSummary | null
     last_point_at: value.last_point_at as string | null,
     paused_at: (value.paused_at ?? null) as string | null,
     started_at: value.started_at,
-    ended_at: value.ended_at as string | null
+    ended_at: value.ended_at as string | null,
+    is_owner: isOwner
   };
 }
 

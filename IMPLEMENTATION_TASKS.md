@@ -6,9 +6,10 @@ The implementation is tracked across YouPlot-Android and YouPlot-Web. The reposi
 
 The owner’s side bundle at `files/` revises broadcaster authentication to Supabase accounts and defines plan-level beacon resumption. Use `files/YouPlot_Live_Beacon_Web_Plan.md` and `files/backend/README.md` as the client contract. Do not copy its sample Room v1→v2 migration directly: the Android app is already at Room v7. The tracked `supabase/` directory is still the older publish-token implementation and remains owner-managed.
 
-- [ ] C2.1 Add reusable web email-code and Google account flows; keep anonymous sessions for viewing.
-- [ ] C2.2 Move web chat posting, display names, moderation, and reporting to Revision 2 RPCs.
-- [ ] C2.3 Move `/go` broadcaster calls to the signed-in session, stable client reference, plan-level resume, and server-backed sequence recovery.
+- [x] C2.1 Add reusable web email-code and Google account flows, Google OAuth callback, account-name setup, and account deletion; keep anonymous sessions for viewing.
+- [x] C2.2 Move web chat posting, display names, reporting, and Realtime event handling to Revision 2 RPCs.
+- [ ] C2.8 Add owner chat moderation controls for deleting messages and muting members.
+- [x] C2.3 Move `/go` broadcaster calls to signed-in sessions, a stable `client_ref`, resumable beacon creation, and server-backed sequence recovery.
 - [ ] C2.4 Add Android email/password, Google, secure session refresh, auth callback handling, and account deletion.
 - [ ] C2.5 Rebase the side Room model onto an additive v7→v8 migration, preserving activity and track-point data while making beacon state plan-scoped.
 - [ ] C2.6 Move Android beacon, chat, and media APIs from per-beacon tokens to authenticated Revision 2 functions/RPCs and Storage rules.
@@ -126,3 +127,5 @@ Android beacon history is local to encrypted device storage; no account-backed r
 - [ ] V7.6 Complete field/battery tests and staging/production privacy, Play Console, provider, monitoring and abuse-response gates.
 
 Verification: Android unit tests (including adaptive location/upload cadence thresholds, publisher cadence-change rescheduling, 50-point batch limits, privacy-delay waiting, and rate-limit retry preservation) and all three Room instrumentation tests pass (migration preservation, beacon batching/dashboard projection, and remote-revoke retry with local activity-point preservation); Node tests pass; twelve mocked Chromium E2E tests pass. The E2E fixture builds and runs the production Next app against a fake Supabase HTTP API. It does not verify a real Supabase deployment. The Web text audit found no hardcoded words in JSX text or accessible text attributes outside the localization catalog; raw JSX text remains limited to punctuation separators. Android dashboard labels, plan filters, date/quantity summaries, tracker controls, planned-stop reminders, map marker labels and startup errors are resource-backed; `:feature:tracker:compileDebugKotlin` and the full `:app:assembleDebug` build pass. Broadcaster branding and metadata were moved into the catalog and validated with `npm test` and `npm run build`. The Supabase CLI is absent and Docker daemon access is denied in this environment; local backend verification is left to the owner.
+
+- [x] C2.9 Adapt Web snapshot, live-state, and gallery reads to Revision 2 RPC and Edge Function responses.

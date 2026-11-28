@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { messages } from "@/lib/i18n/messages";
+import { BeaconAccountProvider } from "@/hooks/useBeaconAccount";
 
 // Resolves social preview images against the configured public web origin.
 function getMetadataBase(): URL {
@@ -21,7 +22,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body><BeaconAccountProvider>{children}</BeaconAccountProvider></body>
     </html>
   );
 }

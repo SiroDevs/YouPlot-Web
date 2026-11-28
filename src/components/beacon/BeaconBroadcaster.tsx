@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { useBeaconBroadcaster } from "@/hooks/useBeaconBroadcaster";
 import { messages } from "@/lib/i18n/messages";
+import { useBeaconAccount } from "@/hooks/useBeaconAccount";
+import { BeaconAccountPanel } from "@/components/account/BeaconAccountPanel";
 
 const copy = messages.en.broadcaster;
 
@@ -12,6 +14,7 @@ export function BeaconBroadcaster() {
   const [copied, setCopied] = useState(false);
   const [resetting, setResetting] = useState(false);
   const broadcaster = useBeaconBroadcaster();
+  const account = useBeaconAccount();
   const { state } = broadcaster;
   const error = state.error ? copy.errors[state.error as keyof typeof copy.errors] ?? copy.errors.request_failed : null;
   const isActive = state.status === "tracking" || state.status === "offline";
@@ -41,7 +44,8 @@ export function BeaconBroadcaster() {
       <h1 id="broadcaster-title">{copy.title}</h1>
       <p>{copy.description}</p>
       <p className="beacon-broadcaster-wake-lock">{copy.wakeLockHint}</p>
-      {(state.status === "idle" || state.status === "ended") && <form onSubmit={(event) => {
+      <BeaconAccountPanel purpose="broadcast" />
+      {account.isAccountSignedIn && (state.status === "idle" || state.status === "ended") && <form onSubmit={(event) => {
         event.preventDefault();
         void broadcaster.start(alias);
       }}>

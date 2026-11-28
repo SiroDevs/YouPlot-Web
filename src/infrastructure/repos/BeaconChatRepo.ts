@@ -3,12 +3,10 @@ import type { BeaconChatMessage } from "@/domain/models/entities/Beacon";
 import { parseBeaconChatMessage, parseBeaconChatMessages } from "@/application/dtos/BeaconChatDto";
 
 export class BeaconChatError extends Error {
-  constructor(readonly code: string, readonly status: number | null) {
-    super(code);
-  }
+  constructor(readonly code: string, readonly status: number | null) { super(code); }
 }
 
-// Reads, sends, and reports text messages using the private viewer capability.
+// Reads and writes account-based chat through Revision 2 SQL RPCs.
 export class BeaconChatRepo {
   constructor(private readonly client: SupabaseClient) {}
 
@@ -23,45 +21,31 @@ export class BeaconChatRepo {
     return messages.reverse();
   }
 
-  // Sends one idempotent message through the token-aware Edge Function.
-  async sendMessage(input: {
-    slug: string; clientMessageId: string; senderName: string; body: string;
-  }): Promise<BeaconChatMessage> {
-    const { data, error } = await this.client.functions.invoke("beacon-chat", {
-      body: {
-        slug: input.slug,
-        client_message_id: input.clientMessageId,
-        sender_name: input.senderName,
-        body: input.body
-      }
+  // Posts one message with the signed-in account's profile name.
+  async sendMessage(slug: string, body: string): Promise<BeaconChatMessage> {
+    const { data, error } = await this.client.rpc("post_chat_message", {
+      p_slug: slug, p_body: body
     });
-    if (error) throw await parseFunctionError(error);
-    const message = parseBeaconChatMessage(data?.message);
+    if (error) throw rpcError(error.message);
+    const message = parseBeaconChatMessage(data);
     if (!message) throw new BeaconChatError("chat_unavailable", null);
     return message;
   }
 
-  // Reports a message without exposing the report table to viewers.
-  async reportMessage(slug: string, messageId: string): Promise<void> {
-    const { error } = await this.client.functions.invoke("beacon-chat-report", {
-      body: { slug, message_id: messageId, reason: "unsafe" }
+  // Reports a message through the caller-authenticated SQL RPC.
+  async reportMessage(messageId: string): Promise<void> {
+    const { error } = await this.client.rpc("report_chat_message", {
+      p_message_id: messageId, p_reason: "unsafe"
     });
-    if (error) throw await parseFunctionError(error);
+    if (error) throw rpcError(error.message);
   }
 }
 
-// Extracts a stable API error code from a Supabase function response.
-async function parseFunctionError(error: unknown): Promise<BeaconChatError> {
-  if (!isRecord(error) || !(error.context instanceof Response)) {
-    return new BeaconChatError("chat_unavailable", null);
-  }
-  const response = error.context;
-  const body = await response.clone().json().catch(() => null);
-  const code = isRecord(body) && typeof body.error === "string" ? body.error : "chat_unavailable";
-  return new BeaconChatError(code, response.status);
-}
-
-// Checks untrusted response values before reading named fields.
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+// Maps known Postgres RPC error codes to localizable client keys.
+function rpcError(message: string): BeaconChatError {
+  const code = ["rate_limited", "muted", "chat_closed", "name_required", "account_required",
+    "invalid_body", "not_found", "unauthorized", "forbidden"].includes(message)
+    ? message : "chat_unavailable";
+  const status = code === "rate_limited" ? 429 : code === "unauthorized" ? 401 : code === "chat_unavailable" ? null : 403;
+  return new BeaconChatError(code, status);
 }

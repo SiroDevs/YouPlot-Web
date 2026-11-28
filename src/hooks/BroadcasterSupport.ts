@@ -1,5 +1,8 @@
 import type { BeaconBrowserPoint, BeaconOwnerCredentials } from "@/application/dtos/BeaconBroadcasterDto";
 import { BeaconBroadcasterError } from "@/infrastructure/repos/BeaconBroadcasterRepo";
+import { isBeaconId, isBeaconSlug, isClientRef } from "@/application/dtos/BeaconBroadcasterDto";
+import { OWNER_SESSION_KEY } from "@/infrastructure/repos/BeaconLocalData";
+export { OWNER_SESSION_KEY };
 
 export type WebBeaconStatus = "idle" | "starting" | "resume" | "tracking" | "offline" | "ended";
 export type WebBeaconState = {
@@ -26,24 +29,37 @@ export function toBeaconPoint(sequence: number, position: GeolocationPosition): 
   };
 }
 
-// Reads and validates the broadcaster capability saved for this tab.
+// Reads and validates the broadcaster session saved for this tab.
 export function readOwnerSession(): BeaconOwnerCredentials | null {
   try {
     const value: unknown = JSON.parse(sessionStorage.getItem(OWNER_SESSION_KEY) ?? "null");
-    if (!isRecord(value) || typeof value.slug !== "string" || !/^[A-Za-z0-9_-]{22}$/.test(value.slug) ||
-      (value.queueSlug !== undefined && (typeof value.queueSlug !== "string" || !/^[A-Za-z0-9_-]{22}$/.test(value.queueSlug))) ||
-      typeof value.token !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(value.token) ||
+    if (!isRecord(value) || !isBeaconSlug(value.slug) ||
       typeof value.shareUrl !== "string" || typeof value.nextSequence !== "number" ||
-      !Number.isSafeInteger(value.nextSequence) || typeof value.beaconId !== "string" || typeof value.expiresAt !== "string") return null;
+      !Number.isSafeInteger(value.nextSequence) || value.nextSequence < 1 || !isBeaconId(value.beaconId) ||
+      !isClientRef(value.clientRef) || typeof value.expiresAt !== "string" || !Number.isFinite(Date.parse(value.expiresAt))) {
+      try { sessionStorage.removeItem(OWNER_SESSION_KEY); } catch { /* Ignore unavailable tab storage. */ }
+      return null;
+    }
     const share = new URL(value.shareUrl);
-    if (share.origin !== window.location.origin || share.pathname !== `/b/${value.slug}`) return null;
-    return value as BeaconOwnerCredentials;
+    if (share.origin !== window.location.origin || share.pathname !== `/b/${value.slug}` || share.search || share.hash) {
+      sessionStorage.removeItem(OWNER_SESSION_KEY);
+      return null;
+    }
+    return {
+      beaconId: value.beaconId,
+      clientRef: value.clientRef,
+      slug: value.slug,
+      shareUrl: value.shareUrl,
+      expiresAt: value.expiresAt,
+      nextSequence: value.nextSequence
+    };
   } catch {
+    try { sessionStorage.removeItem(OWNER_SESSION_KEY); } catch { /* Ignore unavailable tab storage. */ }
     return null;
   }
 }
 
-// Persists broadcaster credentials for this tab session.
+// Persists the beacon resume state for this tab session.
 export function saveOwnerSession(owner: BeaconOwnerCredentials) {
   try { sessionStorage.setItem(OWNER_SESSION_KEY, JSON.stringify(owner)); } catch { /* Keep credentials in memory for this tab. */ }
 }
@@ -79,7 +95,6 @@ export function stopTracking(watch: { current: number | null }, lock: { current:
 // Checks whether an unknown value is a plain object.
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 export const idleState: WebBeaconState = { status: "idle", shareUrl: null, queuedCount: 0, error: null };
-export const OWNER_SESSION_KEY = "youplot-live-beacon-owner";
 export const FLUSH_INTERVAL_MILLIS = 5000;
 const MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const MAX_FUTURE_MS = 5 * 60 * 1000;

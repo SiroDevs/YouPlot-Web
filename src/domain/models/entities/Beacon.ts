@@ -1,5 +1,5 @@
 export type BeaconStatus = "live" | "paused" | "ended";
-export type BeaconChatMode = "off" | "owner_only" | "viewers";
+export type BeaconChatMode = "off" | "owner_only" | "members";
 
 export type BeaconChatMessage = {
   id: string;
@@ -13,16 +13,15 @@ export type BeaconChatMessage = {
 
 export type BeaconMedia = {
   id: string;
-  mime: "image/jpeg" | "image/png" | "image/webp";
-  bytes: number;
-  width: number;
-  height: number;
+  width: number | null;
+  height: number | null;
   lat: number | null;
   lng: number | null;
   caption: string | null;
   taken_at: string | null;
   created_at: string;
   url: string;
+  thumb_url?: string;
 };
 
 export type BeaconPoint = {
@@ -74,6 +73,7 @@ export type BeaconSummary = {
   paused_at: string | null;
   started_at: string;
   ended_at: string | null;
+  is_owner: boolean;
 };
 
 export type BeaconSnapshot = {

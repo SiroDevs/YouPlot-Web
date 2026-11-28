@@ -4,13 +4,15 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ownerQueueSlug, type BeaconOwnerCredentials } from "@/application/dtos/BeaconBroadcasterDto";
 import { BeaconBroadcasterError, BeaconBroadcasterRepo } from "@/infrastructure/repos/BeaconBroadcasterRepo";
 import { BeaconOfflineQueue } from "@/infrastructure/repos/BeaconOfflineQueue";
+import { useBeaconAccount } from "@/hooks/useBeaconAccount";
 import { acquireWakeLock, FLUSH_INTERVAL_MILLIS, GEOLOCATION_OPTIONS, idleState, OWNER_SESSION_KEY,
   readOwnerSession, releaseWakeLock, saveOwnerSession, stopTracking, toBeaconPoint, toErrorCode,
   type WakeLockLike, type WebBeaconState } from "@/hooks/BroadcasterSupport";
 
-// Coordinates explicit geolocation, wake lock, and durable offline point delivery.
+// Coordinates location sharing, account authorization, and offline point delivery.
 export function useBeaconBroadcaster() {
   const [state, setState] = useState<WebBeaconState>(idleState);
+  const account = useBeaconAccount();
   const ownerRef = useRef<BeaconOwnerCredentials | null>(null);
   const repoRef = useRef<BeaconBroadcasterRepo | null>(null);
   const queueRef = useRef<BeaconOfflineQueue | null>(null);
@@ -18,30 +20,42 @@ export function useBeaconBroadcaster() {
   const wakeLockRef = useRef<WakeLockLike | null>(null);
   const flushLockRef = useRef(false);
 
+  useEffect(() => {
+    function clearDeletedAccount() {
+      stopTracking(watchIdRef, wakeLockRef);
+      ownerRef.current = null;
+      setState(idleState);
+    }
+    window.addEventListener("youplot-account-deleted", clearDeletedAccount);
+    return () => window.removeEventListener("youplot-account-deleted", clearDeletedAccount);
+  }, []);
+
   const flushQueue = useCallback(async () => {
     const owner = ownerRef.current;
     const queue = queueRef.current;
     const repo = repoRef.current;
     if (!owner || !queue || !repo || !navigator.onLine || flushLockRef.current) return;
     flushLockRef.current = true;
-    const queueSlug = ownerQueueSlug(owner);
+    const queueKey = ownerQueueSlug(owner);
     try {
-      const points = await queue.list(queueSlug);
+      const points = await queue.list(queueKey);
       if (points.length === 0) return;
-      await repo.uploadPoints(owner.token, points);
-      await queue.remove(queueSlug, points.map((point) => point.seq));
-      const queuedCount = await queue.count(queueSlug);
+      await repo.uploadPoints(owner.beaconId, points);
+      await queue.remove(queueKey, points.map((point) => point.seq));
+      const queuedCount = await queue.count(queueKey);
       setState((current) => ({ ...current, status: "tracking", queuedCount }));
     } catch (error) {
-      const code = error instanceof BeaconBroadcasterError && error.status === 410 ? "beacon_unavailable" : "buffering_offline";
+      const code = error instanceof BeaconBroadcasterError && error.status === 410 ? "beacon_unavailable" : toErrorCode(error);
       setState((current) => ({ ...current, status: code === "beacon_unavailable" ? "ended" : "offline", error: code }));
     } finally {
       flushLockRef.current = false;
     }
   }, []);
+
   const startTracking = useCallback(() => {
     const owner = ownerRef.current;
     if (!owner) return;
+    if (!account.isAccountSignedIn) { setState((current) => ({ ...current, error: "account_required" })); return; }
     if (!window.isSecureContext) { setState((current) => ({ ...current, error: "secure_context_required" })); return; }
     if (!navigator.geolocation) { setState((current) => ({ ...current, error: "location_unavailable" })); return; }
     if (watchIdRef.current !== null) return;
@@ -52,9 +66,9 @@ export function useBeaconBroadcaster() {
       if (!latestOwner || !queue) return;
       const point = toBeaconPoint(latestOwner.nextSequence++, position);
       saveOwnerSession(latestOwner);
-      const queueSlug = ownerQueueSlug(latestOwner);
-      void queue.enqueue(queueSlug, point).then(async () => {
-        const queuedCount = await queue.count(queueSlug);
+      const queueKey = ownerQueueSlug(latestOwner);
+      void queue.enqueue(queueKey, point).then(async () => {
+        const queuedCount = await queue.count(queueKey);
         setState((current) => ({ ...current, queuedCount, status: navigator.onLine ? "tracking" : "offline" }));
         if (navigator.onLine) void flushQueue();
       });
@@ -67,29 +81,36 @@ export function useBeaconBroadcaster() {
         error: error.code === error.PERMISSION_DENIED ? "location_permission_denied" : "location_temporarily_unavailable" }));
     }, GEOLOCATION_OPTIONS);
     void acquireWakeLock(wakeLockRef);
-  }, [flushQueue]);
+  }, [account.isAccountSignedIn, flushQueue]);
+
   const start = useCallback(async (alias: string) => {
+    if (!account.isAccountSignedIn) { setState((current) => ({ ...current, error: "account_required" })); return; }
     if (ownerRef.current) { startTracking(); return; }
     setState((current) => ({ ...current, status: "starting", error: null }));
     try {
       repoRef.current ??= new BeaconBroadcasterRepo();
-      const owner = await repoRef.current.create(alias);
+      const clientRef = readClientRef();
+      const owner = await repoRef.current.create(alias, clientRef);
       ownerRef.current = owner;
+      const queueKey = ownerQueueSlug(owner);
+      const queued = await queueRef.current?.list(queueKey, Number.MAX_SAFE_INTEGER) ?? [];
+      owner.nextSequence = Math.max(owner.nextSequence, ...queued.map((point) => point.seq + 1));
       saveOwnerSession(owner);
-      setState({ status: "resume", shareUrl: owner.shareUrl, queuedCount: 0, error: null });
+      setState({ status: "resume", shareUrl: owner.shareUrl, queuedCount: queued.length, error: null });
       startTracking();
     } catch (error) {
       setState((current) => ({ ...current, status: "idle", error: toErrorCode(error) }));
     }
-  }, [startTracking]);
+  }, [account.isAccountSignedIn, startTracking]);
+
   const resetLink = useCallback(async () => {
     const owner = ownerRef.current;
     const repo = repoRef.current;
     if (!owner || !repo) return false;
     if (!navigator.onLine) { setState((current) => ({ ...current, error: "connect_to_reset" })); return false; }
     try {
-      const rotated = await repo.resetLink(owner.token);
-      const updatedOwner = { ...owner, ...rotated, queueSlug: ownerQueueSlug(owner) };
+      const rotated = await repo.resetLink(owner.beaconId);
+      const updatedOwner = { ...owner, ...rotated };
       ownerRef.current = updatedOwner;
       saveOwnerSession(updatedOwner);
       setState((current) => ({ ...current, shareUrl: updatedOwner.shareUrl, error: null }));
@@ -99,6 +120,7 @@ export function useBeaconBroadcaster() {
       return false;
     }
   }, []);
+
   const end = useCallback(async () => {
     const owner = ownerRef.current;
     const repo = repoRef.current;
@@ -106,17 +128,18 @@ export function useBeaconBroadcaster() {
     if (!owner || !repo) return;
     if (!navigator.onLine) { setState((current) => ({ ...current, error: "connect_to_end" })); return; }
     await flushQueue();
-    const queueSlug = ownerQueueSlug(owner);
-    if (queue && await queue.count(queueSlug) > 0) return;
+    const queueKey = ownerQueueSlug(owner);
+    if (queue && await queue.count(queueKey) > 0) return;
     try {
-      await repo.end(owner.token);
-      if (queue) await queue.remove(queueSlug, (await queue.list(queueSlug, Number.MAX_SAFE_INTEGER)).map((point) => point.seq));
+      await repo.end(owner.beaconId);
+      if (queue) await queue.remove(queueKey, (await queue.list(queueKey, Number.MAX_SAFE_INTEGER)).map((point) => point.seq));
       ownerRef.current = null;
-      try { sessionStorage.removeItem(OWNER_SESSION_KEY); } catch { /* The ended token is no longer used. */ }
+      try { sessionStorage.removeItem(OWNER_SESSION_KEY); } catch { /* The ended beacon is no longer resumed in this tab. */ }
       stopTracking(watchIdRef, wakeLockRef);
       setState((current) => ({ ...current, status: "ended", queuedCount: 0, error: null }));
     } catch (error) { setState((current) => ({ ...current, error: toErrorCode(error) })); }
   }, [flushQueue]);
+
   useEffect(() => {
     repoRef.current = new BeaconBroadcasterRepo();
     queueRef.current = new BeaconOfflineQueue();
@@ -145,5 +168,18 @@ export function useBeaconBroadcaster() {
       stopTracking(watchIdRef, wakeLockRef);
     };
   }, [flushQueue, startTracking]);
+
   return { state, start, resume: startTracking, end, resetLink };
+}
+
+function readClientRef(): string {
+  try {
+    const existing = localStorage.getItem("youplot-web-beacon-client-ref");
+    if (existing && /^web:[0-9a-f-]{36}$/i.test(existing)) return existing;
+    const generated = `web:${crypto.randomUUID()}`;
+    localStorage.setItem("youplot-web-beacon-client-ref", generated);
+    return generated;
+  } catch {
+    return `web:${crypto.randomUUID()}`;
+  }
 }

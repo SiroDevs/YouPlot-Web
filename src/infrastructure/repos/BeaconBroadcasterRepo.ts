@@ -1,62 +1,58 @@
 import type { BeaconBrowserPoint, BeaconOwnerCredentials } from "@/application/dtos/BeaconBroadcasterDto";
-import { parseBeaconOwnerCredentials, parseBeaconResetLink } from "@/application/dtos/BeaconBroadcasterDto";
+import { isBeaconSlug, parseBeaconOwnerCredentials } from "@/application/dtos/BeaconBroadcasterDto";
+import { createSupabaseBrowserClient } from "@/infrastructure/supabase/browser";
 
-// Creates, uploads, and ends beacons using the public key and owner capability.
+// Creates, uploads, and ends beacons through the signed-in Revision 2 APIs.
 export class BeaconBroadcasterRepo {
-  private readonly baseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim().replace(/\/$/, "");
-  private readonly anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
+  private readonly client = createSupabaseBrowserClient();
 
-  async create(alias: string): Promise<BeaconOwnerCredentials> {
-    const payload = await this.post("beacon-create", null, {
+  async create(alias: string, clientRef: string): Promise<BeaconOwnerCredentials> {
+    const payload = await this.invoke("beacon-create", {
+      client_ref: clientRef,
       alias: alias.trim().slice(0, 32),
       title: null,
       show_speed: false,
       chat_mode: "off",
       delay_seconds: 0
     });
-    const credentials = parseBeaconOwnerCredentials(payload, window.location.origin);
+    const credentials = parseBeaconOwnerCredentials(payload, window.location.origin, clientRef);
     if (!credentials) throw new BeaconBroadcasterError("invalid_response", 502);
-    return credentials;
+    const { data, error } = await this.client.from("beacons").select("last_seq").eq("id", credentials.beaconId).single();
+    if (error || !isRecord(data) || !Number.isSafeInteger(data.last_seq)) {
+      throw new BeaconBroadcasterError("invalid_response", 502);
+    }
+    return { ...credentials, nextSequence: Number(data.last_seq) + 1 };
   }
 
-  async uploadPoints(token: string, points: BeaconBrowserPoint[]): Promise<void> {
-    const response = await this.post("beacon-points", token, { points });
+  async uploadPoints(beaconId: string, points: BeaconBrowserPoint[]): Promise<void> {
+    const response = await this.invoke("beacon-points", { beacon_id: beaconId, points });
     if (!isRecord(response) || !Number.isInteger(response.accepted) ||
       Number(response.accepted) < 0 || Number(response.accepted) > points.length) {
       throw new BeaconBroadcasterError("invalid_response", 502);
     }
   }
 
-  // Rotates the public slug with the owner capability token.
-  async resetLink(token: string): Promise<{ slug: string; shareUrl: string }> {
-    const payload = await this.post("beacon-reset-link", token, {});
-    const result = parseBeaconResetLink(payload, window.location.origin);
-    if (!result) throw new BeaconBroadcasterError("invalid_response", 502);
-    return result;
-  }
-
-  async end(token: string): Promise<void> {
-    await this.post("beacon-end", token, { retain_hours: 24 });
-  }
-
-  private async post(functionName: string, token: string | null, body: unknown): Promise<unknown> {
-    if (!this.baseUrl || !this.anonKey) throw new BeaconBroadcasterError("configuration_missing", null);
-    const response = await fetch(`${this.baseUrl}/functions/v1/${functionName}`, {
-      method: "POST",
-      headers: {
-        apikey: this.anonKey,
-        Authorization: `Bearer ${token ?? this.anonKey}`,
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify(body),
-      cache: "no-store"
-    });
-    const payload: unknown = await response.json().catch(() => null);
-    if (!response.ok) {
-      const code = isRecord(payload) && typeof payload.error === "string" ? payload.error : "request_failed";
-      throw new BeaconBroadcasterError(code, response.status);
+  // Rotates the public slug with the authenticated SQL RPC.
+  async resetLink(beaconId: string): Promise<{ slug: string; shareUrl: string }> {
+    const { data, error } = await this.client.rpc("rotate_beacon_slug", { p_beacon: beaconId });
+    if (error || !isRecord(data) || !isBeaconSlug(data.slug)) {
+      throw new BeaconBroadcasterError(error?.message ?? "invalid_response", null);
     }
-    return payload;
+    return { slug: data.slug, shareUrl: new URL(`/b/${data.slug}`, window.location.origin).toString() };
+  }
+
+  async end(beaconId: string): Promise<void> {
+    await this.invoke("beacon-end", { beacon_id: beaconId, retain_hours: 24 });
+  }
+
+  private async invoke(functionName: string, body: Record<string, unknown>): Promise<unknown> {
+    const { data, error } = await this.client.functions.invoke(functionName, { body });
+    if (!error) return data;
+    const context = isRecord(error) ? error.context : null;
+    const response = context instanceof Response ? context : null;
+    const payload: unknown = response ? await response.clone().json().catch(() => null) : null;
+    const code = isRecord(payload) && typeof payload.error === "string" ? payload.error : "request_failed";
+    throw new BeaconBroadcasterError(code, response?.status ?? null);
   }
 }
 

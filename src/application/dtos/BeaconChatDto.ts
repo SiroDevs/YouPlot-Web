@@ -4,18 +4,17 @@ export type BeaconChatEvent =
   | { kind: "message"; message: BeaconChatMessage }
   | { kind: "deleted"; id: string };
 
-// Parses one safe message returned by chat history or the Edge Function.
+// Parses one safe message and maps the backend member role to the viewer label.
 export function parseBeaconChatMessage(value: unknown): BeaconChatMessage | null {
   if (!isRecord(value) || typeof value.id !== "string" || !uuidPattern.test(value.id)) return null;
-  if (!(value.sender_kind === "owner" || value.sender_kind === "viewer") ||
+  const senderKind = value.sender_kind === "member" ? "viewer" : value.sender_kind;
+  if (!(senderKind === "owner" || senderKind === "viewer") ||
     typeof value.sender_name !== "string" || value.sender_name.length > 32 ||
     typeof value.body !== "string" || value.body.length > 500 ||
     typeof value.created_at !== "string" || !Number.isFinite(Date.parse(value.created_at))) return null;
   return {
     id: value.id,
-    ...(typeof value.client_message_id === "string" && uuidPattern.test(value.client_message_id)
-      ? { client_message_id: value.client_message_id } : {}),
-    sender_kind: value.sender_kind,
+    sender_kind: senderKind,
     sender_name: value.sender_name,
     body: value.body,
     created_at: value.created_at
@@ -24,19 +23,19 @@ export function parseBeaconChatMessage(value: unknown): BeaconChatMessage | null
 
 // Parses a bounded, ordered message history response.
 export function parseBeaconChatMessages(value: unknown): BeaconChatMessage[] | null {
-  if (!Array.isArray(value) || value.length > 50) return null;
-  const messages = value.map(parseBeaconChatMessage);
-  return messages.some((message) => message === null) ? null : messages as BeaconChatMessage[];
+  if (!Array.isArray(value) || value.length > 100) return null;
+  const parsed = value.map(parseBeaconChatMessage);
+  return parsed.some((message) => message === null) ? null : parsed as BeaconChatMessage[];
 }
 
-// Validates a private Realtime chat message or deletion event.
-export function parseRealtimeBeaconChatEvent(value: unknown): BeaconChatEvent | null {
-  if (!isRecord(value)) return null;
-  if (value.deleted === true && typeof value.id === "string" && uuidPattern.test(value.id)) {
-    return { kind: "deleted", id: value.id };
-  }
-  const message = parseBeaconChatMessage(value);
-  return message ? { kind: "message", message } : null;
+// Validates the private Realtime chat message payload.
+export function parseRealtimeBeaconChatMessage(value: unknown): BeaconChatMessage | null {
+  return parseBeaconChatMessage(value);
+}
+
+// Validates a private Realtime deletion event.
+export function parseRealtimeBeaconChatDeletion(value: unknown): string | null {
+  return isRecord(value) && typeof value.id === "string" && uuidPattern.test(value.id) ? value.id : null;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
