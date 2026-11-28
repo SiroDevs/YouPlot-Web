@@ -20,6 +20,7 @@ export function useBeaconLiveUpdates(snapshot: BeaconSnapshot) {
     paused_at: snapshot.beacon.paused_at,
     ended_at: snapshot.beacon.ended_at,
     gallery_enabled: snapshot.beacon.gallery_enabled,
+    stats: snapshot.beacon.stats,
     server_now: new Date().toISOString()
   });
   const [serverClockOffsetMs, setServerClockOffsetMs] = useState(0);

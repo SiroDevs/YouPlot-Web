@@ -115,7 +115,7 @@ function parseStats(value: unknown): BeaconStats | null {
   if (value === null) return null;
   if (!isRecord(value)) return null;
   const stats: BeaconStats = {};
-  for (const key of ["dist_km", "elapsed_s", "eta_ms", "plan_day"] as const) {
+  for (const key of ["dist_km", "elapsed_s", "eta_ms"] as const) {
     const field = value[key];
     if (field !== undefined) {
       if (!isFiniteNumber(field) || field < 0) return null;
@@ -123,6 +123,14 @@ function parseStats(value: unknown): BeaconStats | null {
       stats[key] = field;
     }
   }
+  for (const key of ["plan_day", "plan_days"] as const) {
+    const field = value[key];
+    if (field !== undefined) {
+      if (!Number.isSafeInteger(field) || (field as number) < 1 || (field as number) > 365) return null;
+      stats[key] = field as number;
+    }
+  }
+  if (stats.plan_day !== undefined && stats.plan_days !== undefined && stats.plan_day > stats.plan_days) return null;
   if (value.next_wp !== undefined) {
     if (value.next_wp !== null && typeof value.next_wp !== "string") return null;
     stats.next_wp = value.next_wp;

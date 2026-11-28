@@ -159,6 +159,7 @@ export const messages = {
       chatUnavailable: "Chat is temporarily unavailable.",
       mapLegend: "Dashed line: planned route · Solid line: recorded trail",
       distance: "Distance",
+      planDay: "Day {day} of {days}",
       elapsed: "Elapsed",
       eta: "Estimated arrival",
       nextWaypoint: "Next waypoint",

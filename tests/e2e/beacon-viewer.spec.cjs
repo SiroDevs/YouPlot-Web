@@ -19,7 +19,8 @@ async function seedSignedInAccount(page) {
 // Confirms the live snapshot and current-location state render from mocked data.
 test("renders a live beacon", async ({ page }) => {
   const response = await page.goto(`/b/${slugFor("l")}`);
-  await expect(page.locator(".beacon-status-live")).toHaveText("Live");
+  await expect(page.locator(".beacon-status-live").first()).toHaveText("Live");
+  await expect(page.locator(".beacon-plan-day").first()).toHaveText("Day 2 of 4");
   await expect(page.getByRole("region", { name: "Activity map" }).locator(".beacon-map-freshness"))
     .toHaveText("Location is current");
   expect(response?.headers()["referrer-policy"]).toBe("no-referrer");

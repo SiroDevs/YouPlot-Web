@@ -128,7 +128,8 @@ function buildSnapshot(slug) {
     beacon: {
       slug, alias: "Test broadcaster", title: "Plan test activity", sport: "hiking", status,
       chat_mode: chatMode, gallery_enabled: galleryEnabled, route: null,
-      stats: { dist_km: 1.2, elapsed_s: 600, eta_ms: now.getTime() + 3_600_000, next_wp: "Camp" },
+      stats: { dist_km: 1.2, elapsed_s: 600, eta_ms: now.getTime() + 3_600_000,
+        next_wp: "Camp", plan_day: 2, plan_days: 4 },
       show_speed: false, last_seq: 1, last_point_at: timestamp,
       paused_at: pausedAt, started_at: new Date(now.getTime() - 600_000).toISOString(), ended_at: endedAt
     },

@@ -66,6 +66,11 @@ export function BeaconSnapshotView({
           {copy.lowBattery.replace("{percent}", String(latestPoint.battery))}
         </p>}
 
+      {beacon.stats?.plan_day !== undefined && beacon.stats.plan_days !== undefined &&
+        <p className="beacon-plan-day">{copy.planDay
+          .replace("{day}", String(beacon.stats.plan_day))
+          .replace("{days}", String(beacon.stats.plan_days))}</p>}
+
       <dl className="beacon-stats" aria-label={copy.liveTitle}>
         <div><dt>{copy.distance}</dt><dd>{beacon.stats?.dist_km === undefined
           ? copy.unknown : new Intl.NumberFormat(messages.en.locale, {

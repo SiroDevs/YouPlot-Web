@@ -64,6 +64,7 @@ The Revision 2 backend source is integrated, but it has not been applied to a da
 - [x] A2.12 Keep one beacon identity, link, and sequence across activities in the same plan using stable `client_ref`; owner deployment must honor the Revision 2 contract.
 - [x] A2.13 Default new beacon links to 12 hours and schedule a durable four-hour live reminder that rechecks status and expiry before notifying.
 - [x] A2.14 Resume a locally paused plan beacon from a new activity while recovering the server sequence.
+- [x] A2.15 Publish live distance, elapsed time, ETA, next waypoint, and plan-day progress through stats-only updates once per minute; skip updates while paused.
 
 ## Phase 3 — Web viewer
 
@@ -73,6 +74,7 @@ The Revision 2 backend source is integrated, but it has not been applied to a da
 - [x] W3.4 Add noindex metadata, location-free Open Graph preview and viewer security headers.
 - [x] W3.5 Show a localized low-battery warning when the latest viewer point includes battery telemetry.
 - [x] W3.6 Keep broadcaster branding, page metadata and Open Graph alt text in the English localization catalog.
+- [x] W3.7 Validate and render multi-day plan progress, and refresh viewer stats from snapshot polling.
 
 The web viewer accepts an optional `battery` field from snapshot, backfill and Realtime points. The Revision 2 source projects battery telemetry through those reads; the owner must deploy it before the warning can appear against the real backend.
 
@@ -123,6 +125,6 @@ Android beacon history is local to Room; the Supabase session is encrypted in An
 - [ ] V7.5b Run backend idempotency/bad-data/load probes, real backend reconnect/moderation checks and low-end-device review. `:feature:route:compileDebugKotlin` passes, and Android 17 AVD walkthroughs visually confirmed the driving-profile suitability warning and tracker startup. A 768 MB profile stalled with system-server ANRs; a 1.5 GB profile exercised route comparison and tracker start/stop after one recoverable System UI ANR. This emulator has no host KVM and is not a physical low-end device. A Compose UI assertion still cannot run because Espresso fails before the assertion on Android 17 with `NoSuchMethodException: android.hardware.input.InputManager.getInstance`. Android route candidates still use OSRM `/driving` for every sport. Mobile Lighthouse was run against the local production build with mocked Supabase: home 96/100 performance, 100 accessibility, 100 best practices, 100 SEO; viewer 94 performance, 100 accessibility, 96 best practices, 50 SEO (expected from `noindex`).
 - [ ] V7.6 Complete field/battery tests and staging/production privacy, Play Console, provider, monitoring and abuse-response gates.
 
-Current verification: Android `:app:assembleDebug`, all 25 `:app:testDebugUnitTest` tests, and all four `:app:connectedDebugAndroidTest` tests pass, including paused plan-beacon resumption and sequence recovery. Android upload retries honor `Retry-After`; permanent client errors no longer strand batches in the retry queue. Web `npm test` passes all six Node tests, `npm run build` passes, and all 12 mocked Playwright E2E tests pass. The supplied Supabase Edge Functions pass `tsc --noEmit --strict -p supabase/typecheck/tsconfig.json` against the included stubs; this does not validate real Supabase types or SQL behavior. No Supabase migration has been run and no live service has been used; local/staging validation remains with the owner.
+Current verification: Android `:app:assembleDebug`, all 25 `:app:testDebugUnitTest` tests, and all six `:app:connectedDebugAndroidTest` tests pass, including paused plan-beacon resumption, sequence recovery, and plan-day derivation. Android upload retries honor `Retry-After`; permanent client errors no longer strand batches in the retry queue. Web `npm test` passes all seven Node tests, `npm run build` passes, and all 12 mocked Playwright E2E tests pass. The supplied Supabase Edge Functions pass `tsc --noEmit --strict -p supabase/typecheck/tsconfig.json` against the included stubs; this does not validate real Supabase types or SQL behavior. No Supabase migration has been run and no live service has been used; local/staging validation remains with the owner.
 
 - [x] C2.9 Adapt Web snapshot, live-state, and gallery reads to Revision 2 RPC and Edge Function responses.

@@ -93,6 +93,7 @@ main {
 
 .beacon-stats > div { padding: 14px; }
 .beacon-stats { margin: 0; }
+.beacon-plan-day { margin: 0 0 8px; color: #53615a; font-size: 0.875rem; }
 .beacon-stats dt { color: #53615a; font-size: 0.875rem; }
 .beacon-stats dd { margin: 5px 0 0; font-weight: 650; }
 .beacon-waypoint { margin: 0; }

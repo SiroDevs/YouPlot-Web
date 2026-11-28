@@ -55,6 +55,7 @@ export type BeaconStats = {
   eta_ms?: number;
   next_wp?: string | null;
   plan_day?: number;
+  plan_days?: number;
 };
 
 export type BeaconSummary = {
@@ -81,6 +82,6 @@ export type BeaconSnapshot = {
   points: BeaconPoint[];
 };
 
-export type BeaconLiveState = Pick<BeaconSummary, "status" | "last_point_at" | "paused_at" | "ended_at" | "chat_mode" | "gallery_enabled"> & {
+export type BeaconLiveState = Pick<BeaconSummary, "status" | "last_point_at" | "paused_at" | "ended_at" | "chat_mode" | "gallery_enabled" | "stats"> & {
   server_now: string;
 };

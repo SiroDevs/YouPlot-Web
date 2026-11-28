@@ -35,6 +35,24 @@ test("parses battery telemetry from a public snapshot", () => {
   assert.equal(parseBeaconSnapshot(snapshot, slug)?.points[0].battery, 12);
 });
 
+// Preserves and validates plan-day progress from viewer stats.
+test("parses bounded multi-day plan progress", () => {
+  const snapshot = {
+    beacon: {
+      slug, alias: "Walker", title: null, sport: null, status: "live", chat_mode: "off",
+      gallery_enabled: true, route: null, stats: { plan_day: 2, plan_days: 4 }, show_speed: false,
+      last_seq: 0, last_point_at: null, paused_at: null, started_at: timestamp, ended_at: null
+    },
+    points: []
+  };
+
+  assert.deepEqual(parseBeaconSnapshot(snapshot, slug)?.beacon.stats, { plan_day: 2, plan_days: 4 });
+  assert.equal(parseBeaconSnapshot({
+    ...snapshot,
+    beacon: { ...snapshot.beacon, stats: { plan_day: 5, plan_days: 4 } }
+  }, slug), null);
+});
+
 // Accepts optional battery telemetry from a short or full realtime field name.
 test("parses optional battery telemetry from realtime points", () => {
   const point = { seq: 2, recorded_at: timestamp, lat: 0, lng: 0,
