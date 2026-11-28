@@ -2,6 +2,18 @@
 
 The implementation is tracked across YouPlot-Android and YouPlot-Web. The repository also contains `YouPlot-Web/supabase/`, which the project owner is handling; this agent scope covers the Android and web clients plus documentation. Phase 0 hardening precedes beacon storage; backend contracts are prerequisites for client integration. The source plan is `/home/sirodevs/Downloads/YouPlot_Live_Beacon_Web_Plan.md`.
 
+## Revision 2 — account-based client integration
+
+The owner’s side bundle at `files/` revises broadcaster authentication to Supabase accounts and defines plan-level beacon resumption. Use `files/YouPlot_Live_Beacon_Web_Plan.md` and `files/backend/README.md` as the client contract. Do not copy its sample Room v1→v2 migration directly: the Android app is already at Room v7. The tracked `supabase/` directory is still the older publish-token implementation and remains owner-managed.
+
+- [ ] C2.1 Add reusable web email-code and Google account flows; keep anonymous sessions for viewing.
+- [ ] C2.2 Move web chat posting, display names, moderation, and reporting to Revision 2 RPCs.
+- [ ] C2.3 Move `/go` broadcaster calls to the signed-in session, stable client reference, plan-level resume, and server-backed sequence recovery.
+- [ ] C2.4 Add Android email/password, Google, secure session refresh, auth callback handling, and account deletion.
+- [ ] C2.5 Rebase the side Room model onto an additive v7→v8 migration, preserving activity and track-point data while making beacon state plan-scoped.
+- [ ] C2.6 Move Android beacon, chat, and media APIs from per-beacon tokens to authenticated Revision 2 functions/RPCs and Storage rules.
+- [ ] C2.7 Verify Android/Web clients against the owner’s merged/deployed Revision 2 backend; backend migration and RLS checks remain owner work.
+
 ## Phase 0 — Android hardening
 
 - [x] A0.1 Remove unnecessary background-location and activity-recognition prompts.
