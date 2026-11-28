@@ -20,10 +20,28 @@ enabled = true
 enable_signup = true
 enable_anonymous_sign_ins = true
 site_url = "http://localhost:3000"
+additional_redirect_urls = [
+  "http://localhost:3000/auth/callback",
+  "youplot://auth/callback",
+]
+
+[auth.email]
+enable_signup = true
+enable_confirmations = true
+otp_length = 6
+otp_expiry = 900
+
+# Configure real values through the Supabase dashboard before enabling Google locally.
+# [auth.external.google]
+# enabled = true
+# client_id = "env(GOOGLE_CLIENT_ID)"
+# secret = "env(GOOGLE_CLIENT_SECRET)"
+# skip_nonce_check = false
 
 [realtime]
 enabled = true
 
+# Edge Functions validate user sessions and cron secrets themselves.
 [functions.beacon-create]
 verify_jwt = false
 
@@ -36,26 +54,17 @@ verify_jwt = false
 [functions.beacon-end]
 verify_jwt = false
 
-[functions.beacon-reset-link]
+[functions.beacon-media-commit]
+verify_jwt = false
+
+[functions.beacon-media-delete]
+verify_jwt = false
+
+[functions.beacon-media-urls]
 verify_jwt = false
 
 [functions.beacon-purge]
 verify_jwt = false
 
-[functions.beacon-chat]
-verify_jwt = false
-
-[functions.beacon-chat-moderate]
-verify_jwt = false
-
-[functions.beacon-chat-report]
-verify_jwt = false
-
-[functions.beacon-media-sign]
-verify_jwt = false
-
-[functions.beacon-media-commit]
-verify_jwt = false
-
-[functions.beacon-media-moderate]
+[functions.account-delete]
 verify_jwt = false

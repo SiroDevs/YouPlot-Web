@@ -1,10 +1,10 @@
 # YouPlot Live Beacon implementation tasks
 
-The implementation is tracked across YouPlot-Android and YouPlot-Web. The repository also contains `YouPlot-Web/supabase/`, which the project owner is handling; this agent scope covers the Android and web clients plus documentation. Phase 0 hardening precedes beacon storage; backend contracts are prerequisites for client integration. The source plan is `/home/sirodevs/Downloads/YouPlot_Live_Beacon_Web_Plan.md`.
+The implementation is tracked across YouPlot-Android, YouPlot-Web, and the nested `supabase/` project. The Revision 2 source supplied in `files/backend/` is integrated here; the project owner handles Supabase project setup, deployment, and runtime validation. Phase 0 hardening precedes beacon storage; backend contracts are prerequisites for client integration. The source plan is `/home/sirodevs/Downloads/YouPlot_Live_Beacon_Web_Plan.md`.
 
 ## Revision 2 — account-based client integration
 
-The owner’s side bundle at `files/` revises broadcaster authentication to Supabase accounts and defines plan-level beacon resumption. Use `files/YouPlot_Live_Beacon_Web_Plan.md` and `files/backend/README.md` as the client contract. Do not copy its sample Room v1→v2 migration directly: the Android app is already at Room v7. The tracked `supabase/` directory is still the older publish-token implementation and remains owner-managed.
+The owner’s side bundle at `files/` revises broadcaster authentication to Supabase accounts and defines plan-level beacon resumption. Its `files/backend/supabase/` source is now the canonical checked-in backend. Do not copy its sample Room v1→v2 migration directly: the Android app is already at Room v7 and uses an additive v7→v8 migration.
 
 - [x] C2.1 Add reusable web email-code and Google account flows, Google OAuth callback, account-name setup, and account deletion; keep anonymous sessions for viewing.
 - [x] C2.2 Move web chat posting, display names, reporting, and Realtime event handling to Revision 2 RPCs.
@@ -35,22 +35,14 @@ The owner confirmed Paystack is not planned and the release keystore remained pr
 
 ## Phase 1 — Supabase backend source
 
-- [x] B1.1 Add Supabase CLI configuration and ordered migrations.
-- [x] B1.2 Add beacon, point, chat, moderation, media and create-rate-limit tables with RLS.
-- [x] B1.3 Add validated snapshot/backfill RPCs and private Realtime receive authorization.
-- [x] B1.4 Add beacon creation and point-ingest Edge Functions with hashed publish tokens and input bounds.
-- [x] B1.4a Enforce a per-beacon point token bucket with bounded burst/refill and Retry-After responses.
-- [x] B1.5a Add publish-token-authorized state and end functions with bounded retention.
-- [x] B1.5b Add stale-beacon ending and nightly pg_cron purge.
-- [x] B1.5c Delete Storage objects before cascading expired beacon rows.
-- [x] B1.7 Rotate the public slug with the publish token; invalidate the previous link.
-- [ ] B1.8 Expose optional battery telemetry in viewer snapshot/backfill/Realtime point payloads. **Owner: user**
-- [ ] B1.9 Validate and honor the Android `expires_in_hours` field in `beacon-create` (1–168 hours), including the returned `expires_at`. **Owner: user**
-- [ ] B1.10 Decide and implement the backend lifecycle contract for one beacon link across multi-day plans. **Owner: user**
-- [x] B4.2 Add a service-role-only global viewer blocklist and enforce it on chat sends.
-- [ ] B1.6 Run migrations on a local Supabase stack and verify RLS/security policies. **Owner: user**
+- [x] B2.1 Replace the legacy token schema with Revision 2 profiles, plans, entitlements, plan-owned beacons, points, chat, reports, media, and rate-limit tables with RLS.
+- [x] B2.2 Add account-authorized beacon creation, point ingestion, state/end, media, and account-deletion Edge Functions.
+- [x] B2.3 Add private Realtime receive policies, snapshot/backfill/chat/media RPCs, moderation, battery telemetry, and multi-day `client_ref` resumption.
+- [x] B2.4 Add maintenance functions, stale-beacon cleanup, purge scheduling snippet, and an RLS probe.
+- [x] B2.5 Type-check the supplied Edge Functions with the included strict TypeScript configuration and stubs.
+- [ ] B2.6 Run the migrations and RLS probe on a local/staging Supabase project; check Realtime, Storage, cron, and deployed function behavior. **Owner: user**
 
-The owner will implement and validate the Supabase work, including B1.8–B1.10, and run the local Supabase stack and migrations; this task tracker does not claim those runtime checks have passed.
+The Revision 2 backend source is integrated, but it has not been applied to a database or deployed. The Supabase CLI, Deno, and PostgreSQL client are unavailable here; config keys and database behavior still need the owner’s local/staging validation.
 
 ## Phase 2 — Android beacon
 
@@ -63,11 +55,11 @@ The owner will implement and validate the Supabase work, including B1.8–B1.10,
 - [x] A2.5c Add explicit Go Live, delay, speed, status, share and stop controls.
 - [x] A2.5d Sync the foreground notification with live/paused/ended state.
 - [x] A2.6 Include planned waypoint ETAs in the route payload.
-- [x] A2.7 Add confirmed link rotation and update encrypted credentials.
+- [x] A2.7 Add confirmed link rotation and update the plan-scoped local share URL.
 - [x] A2.8 Adapt foreground location sampling for movement and battery level.
 - [x] A2.9 Flush point batches on the adaptive foreground cadence with delayed WorkManager recovery.
 - [x] A2.10 Add localized battery-reliability guidance with system battery and app-settings links.
-- [x] A2.11 Add pre-start live opt-in; persist Go Live defaults for alias, expiry, delay, speed visibility, and chat mode in Android Settings. The app sends a validated `expires_in_hours` value; the current create function still fixes expiry at 24 hours pending B1.9.
+- [x] A2.11 Add pre-start live opt-in; persist Go Live defaults for alias, expiry, delay, speed visibility, and chat mode in Android Settings. The app and Revision 2 create function validate `expires_in_hours`; the backend applies the signed-in user's plan cap.
 - [x] A2.12 Keep one beacon identity, link, and sequence across activities in the same plan using stable `client_ref`; owner deployment must honor the Revision 2 contract.
 
 ## Phase 3 — Web viewer
@@ -79,13 +71,13 @@ The owner will implement and validate the Supabase work, including B1.8–B1.10,
 - [x] W3.5 Show a localized low-battery warning when the latest viewer point includes battery telemetry.
 - [x] W3.6 Keep broadcaster branding, page metadata and Open Graph alt text in the English localization catalog.
 
-The web viewer accepts an optional `battery` field from snapshot, backfill and Realtime points. Add it to the public point projections in the Supabase read RPCs and Realtime payload before expecting the warning to appear; those backend changes and their security checks remain owner work.
+The web viewer accepts an optional `battery` field from snapshot, backfill and Realtime points. The Revision 2 source projects battery telemetry through those reads; the owner must deploy it before the warning can appear against the real backend.
 
 The Android app includes email/password and Google Credential Manager sign-in, encrypted refreshable sessions, the `youplot://auth/callback` deep link, profile naming, sign-out and account deletion. Beacon state is stored per plan, with a v7→v8 additive Room migration; beacon, chat and media owner calls use the signed-in account session. Configure the Google Web client ID in `local.properties` and allow the Android redirect in Supabase Auth before exercising those flows.
 
 ## Phase 4 — Chat
 
-- [x] B4.1 Add chat, reports, rate limits and owner moderation Edge Functions.
+- [x] B4.1 Add chat, reports, rate limits and owner moderation RPCs with account authorization.
 - [x] W4.1 Add text-only viewer chat, history, reporting and plain-text rendering.
 - [x] A4.1 Add owner chat-mode controls and viewer mute/delete actions.
 - [x] A4.2 Add localized owner quick replies to the Android tracker chat panel.
@@ -99,15 +91,15 @@ The Android app includes email/password and Google Credential Manager sign-in, e
 
 ## Phase 6 — Web broadcaster and launch preparation
 
-- [x] W6.1a Create browser beacons through the publish API and keep the owner token in session storage.
+- [x] W6.1a Create browser beacons with the signed-in account session and keep owner session state tab-scoped.
 - [x] W6.1b Collect foreground location, queue ordered points in IndexedDB and drain after reconnect.
 - [x] W6.1c Explain browser background limits; require a deliberate location-sharing action.
 - [x] W6.1d Rotate the browser share link without changing the offline queue key.
 - [x] A6.1a Add the dashboard entry and origin-restricted in-app beacon viewer.
 - [x] A6.1b Warn route planners that the current OSRM driving profile may not suit every activity.
-- [x] A6.2a Observe local beacon history and load share URLs from encrypted Android storage.
+- [x] A6.2a Observe local beacon history and load share URLs from plan-scoped Room state.
 - [x] A6.2b Show current and past beacons on Android Dashboard with copy-link and stop-sharing actions.
-- [x] A6.2c Confirm deletion, revoke the remote link, clear local credentials/upload associations, and preserve recorded activity points.
+- [x] A6.2c Confirm deletion, immediately delete the remote beacon, clear local beacon state/upload associations, and preserve recorded activity points.
 - [x] A6.3 Move dashboard branding, empty-state copy, filters, plan summaries, and floating-action labels into Android resources.
 - [x] A6.4 Move tracker controls, planned-stop reminders, and map marker labels into Android resources.
 - [x] A6.5 Show a localized tracker startup error instead of raw exception text.
@@ -116,18 +108,18 @@ The Android app includes email/password and Google Credential Manager sign-in, e
 - [ ] X6.1c Run local Supabase RLS, Realtime, Storage and cron checks. **Owner: user**
 - [ ] X6.1d Select production hosting/domain/project and tile/geocoding providers; complete legal, Play Console, monitoring and abuse-owner decisions. The owner chose to keep the current public OSRM driving endpoint for now, with its sport-suitability limitation documented.
 
-Android beacon history is local to encrypted device storage; no account-backed recovery exists. Clearing app data can remove owner control of an unexpired beacon, which then relies on server expiry and stale-beacon cleanup.
+Android beacon history is local to Room; the Supabase session is encrypted in Android Keystore. Clearing app data removes local owner controls for an unexpired beacon, which then relies on server expiry and stale-beacon cleanup.
 
 ## Phase 7 — Verification and launch gates
 
-- [x] V7.1 Run Android unit coverage for privacy zones, GeoFix handling, elapsed time, measured speed, adaptive location/upload cadence, and stable route-local waypoint identities.
-- [x] V7.2 Run Room MigrationTestHelper v1→v7; verify preserved data, monotonic sequences across 51 points, upload cutoff, a 50-point batch cap, dashboard projection, revocation retry and activity-point preservation on Pixel Fold / Android 17.
+- [x] V7.1 Re-run Android unit coverage against the Revision 2 account and plan-scoped beacon interfaces.
+- [x] V7.2 Run Room MigrationTestHelper through v1→v8 and verify preserved user data, plan-level sequences, upload batching, and point preservation on a device. Three instrumentation tests pass on Pixel Fold / Android 17.
 - [x] V7.3 Build Next.js, statically type-check Edge Functions and smoke-check `/` and `/go`.
 - [ ] V7.4 Run local Supabase migrations and verify RLS, Realtime, Storage and cron. **Owner: user**
 - [x] V7.5a Add and run mocked Playwright checks for lifecycle states, polling recovery/dedupe, link rotation, chat XSS/rate-limit feedback and gallery URL refresh.
 - [ ] V7.5b Run backend idempotency/bad-data/load probes, real backend reconnect/moderation checks and low-end-device review. `:feature:route:compileDebugKotlin` passes, and Android 17 AVD walkthroughs visually confirmed the driving-profile suitability warning and tracker startup. A 768 MB profile stalled with system-server ANRs; a 1.5 GB profile exercised route comparison and tracker start/stop after one recoverable System UI ANR. This emulator has no host KVM and is not a physical low-end device. A Compose UI assertion still cannot run because Espresso fails before the assertion on Android 17 with `NoSuchMethodException: android.hardware.input.InputManager.getInstance`. Android route candidates still use OSRM `/driving` for every sport. Mobile Lighthouse was run against the local production build with mocked Supabase: home 96/100 performance, 100 accessibility, 100 best practices, 100 SEO; viewer 94 performance, 100 accessibility, 96 best practices, 50 SEO (expected from `noindex`).
 - [ ] V7.6 Complete field/battery tests and staging/production privacy, Play Console, provider, monitoring and abuse-response gates.
 
-Verification: Android unit tests (including adaptive location/upload cadence thresholds, publisher cadence-change rescheduling, 50-point batch limits, privacy-delay waiting, and rate-limit retry preservation) and all three Room instrumentation tests pass (migration preservation, beacon batching/dashboard projection, and remote-revoke retry with local activity-point preservation); Node tests pass; twelve mocked Chromium E2E tests pass. The E2E fixture builds and runs the production Next app against a fake Supabase HTTP API. It does not verify a real Supabase deployment. The Web text audit found no hardcoded words in JSX text or accessible text attributes outside the localization catalog; raw JSX text remains limited to punctuation separators. Android dashboard labels, plan filters, date/quantity summaries, tracker controls, planned-stop reminders, map marker labels and startup errors are resource-backed; `:feature:tracker:compileDebugKotlin` and the full `:app:assembleDebug` build pass. Broadcaster branding and metadata were moved into the catalog and validated with `npm test` and `npm run build`. The Supabase CLI is absent and Docker daemon access is denied in this environment; local backend verification is left to the owner.
+Current verification: Android `:app:assembleDebug`, `:app:testDebugUnitTest`, and `:app:connectedDebugAndroidTest` pass. Web `npm test` passes all six Node tests, `npm run build` passes, and all 12 mocked Playwright E2E tests pass. The supplied Supabase Edge Functions pass `tsc --noEmit --strict -p supabase/typecheck/tsconfig.json` against the included stubs; this does not validate real Supabase types or SQL behavior. No Supabase migration has been run and no live service has been used; local/staging validation remains with the owner.
 
 - [x] C2.9 Adapt Web snapshot, live-state, and gallery reads to Revision 2 RPC and Edge Function responses.

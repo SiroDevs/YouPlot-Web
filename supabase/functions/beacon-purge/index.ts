@@ -1,56 +1,44 @@
-import { createAdminClient } from "../_shared/admin.ts";
-import { cleanupExpiredMediaReservations, purgeBeacon } from "../_shared/purge.ts";
-import { constantTimeEqual } from "../_shared/tokens.ts";
+// POST /functions/v1/beacon-purge        Header: x-cron-secret: <CRON_SECRET>
+// Run on a schedule (see snippets/schedule_purge.sql). Ends stale beacons, then deletes expired
+// beacons together with their stored photos.
+import { admin } from "../_shared/clients.ts";
+import { HttpError, handler, json } from "../_shared/http.ts";
+import { removeFolder } from "../_shared/storage.ts";
 
-const MAX_BEACONS_PER_RUN = 50;
+function safeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
 
-// Purges expired beacons when called by the scheduled database job.
-Deno.serve(async (request) => {
-  if (request.method !== "POST") {
-    return Response.json({ error: "method_not_allowed" }, { status: 405 });
-  }
-  const expectedSecret = Deno.env.get("BEACON_PURGE_SECRET");
-  const providedSecret = request.headers.get("x-beacon-purge-secret");
-  if (!expectedSecret) {
-    return Response.json({ error: "server_configuration_error" }, { status: 503 });
-  }
-  if (!providedSecret || !constantTimeEqual(expectedSecret, providedSecret)) {
-    return Response.json({ error: "unauthorized" }, { status: 401 });
-  }
+Deno.serve(handler(["POST"], async (req) => {
+  const secret = Deno.env.get("CRON_SECRET") ?? "";
+  const given = req.headers.get("x-cron-secret") ?? "";
+  if (!secret || !safeEqual(secret, given)) throw new HttpError(401, "unauthorized");
 
-  const admin = createAdminClient();
-  let mediaReservationsCleaned = 0;
-  try {
-    mediaReservationsCleaned = await cleanupExpiredMediaReservations();
-  } catch {
-    return Response.json({ error: "media_reservation_cleanup_failed" }, { status: 503 });
-  }
-  const { error: staleError } = await admin.rpc("end_stale_beacons");
-  if (staleError) {
-    return Response.json({ error: "stale_beacon_update_failed" }, { status: 500 });
-  }
+  const started = Date.now();
 
-  const { data: expired, error: queryError } = await admin
-    .from("beacons")
-    .select("id")
-    .lte("expires_at", new Date().toISOString())
-    .order("expires_at", { ascending: true })
-    .limit(MAX_BEACONS_PER_RUN);
-  if (queryError) {
-    return Response.json({ error: "expired_beacon_lookup_failed" }, { status: 500 });
-  }
+  const { data: ended, error: endErr } = await admin.rpc("end_stale_beacons");
+  if (endErr) console.error("end_stale_beacons", endErr.message);
 
-  let purged = 0;
-  let failed = 0;
-  for (const beacon of expired ?? []) {
+  const { data: ids, error: idsErr } = await admin.rpc("expired_beacon_ids", { p_limit: 50 });
+  if (idsErr) throw new HttpError(500, "internal_error");
+
+  let deleted = 0;
+  const failed: string[] = [];
+  for (const id of (ids ?? []) as string[]) {
+    if (Date.now() - started > 45_000) break;     // stay inside the function time limit; next run continues
     try {
-      await purgeBeacon(beacon.id);
-      purged += 1;
-    } catch {
-      failed += 1;
-      console.error("Beacon purge failed.");
+      await removeFolder(id);
+      const { error } = await admin.from("beacons").delete().eq("id", id);
+      if (error) throw new Error(error.message);
+      deleted++;
+    } catch (e) {
+      failed.push(id);
+      console.error("purge failed", id, e instanceof Error ? e.message : String(e));
     }
   }
-  const status = failed > 0 ? 503 : 200;
-  return Response.json({ purged, failed, media_reservations_cleaned: mediaReservationsCleaned }, { status });
-});
+
+  return json(req, { ended_stale: ended ?? 0, deleted, failed: failed.length });
+}));

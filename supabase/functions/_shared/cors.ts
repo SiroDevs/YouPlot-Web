@@ -1,27 +1,24 @@
-const localOrigin = "http://localhost:3000";
+// CORS for browser callers (the Next.js app). Native Android requests send no Origin header,
+// so CORS never applies to them.
+// ALLOWED_ORIGINS: comma-separated list, e.g. "https://youplot.example,http://localhost:3000".
+// If it is empty (local development), any origin is allowed.
 
-export function corsHeaders(origin: string | null): Record<string, string> {
-  const configuredOrigin = Deno.env.get("WEB_APP_ORIGIN");
-  const allowedOrigins = new Set([configuredOrigin, localOrigin].filter(Boolean));
-  const headers: Record<string, string> = {
-    "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info",
-    "Access-Control-Allow-Methods": "POST, OPTIONS",
-    "Vary": "Origin"
-  };
+const allowed = (Deno.env.get("ALLOWED_ORIGINS") ?? "")
+  .split(",")
+  .map((s) => s.trim())
+  .filter(Boolean);
 
-  if (!origin) {
-    headers["Access-Control-Allow-Origin"] = "*";
-  } else if (allowedOrigins.has(origin)) {
-    headers["Access-Control-Allow-Origin"] = origin;
+export function corsHeaders(req: Request): Record<string, string> {
+  const origin = req.headers.get("origin") ?? "";
+  let allow = "*";
+  if (allowed.length > 0) {
+    allow = allowed.includes(origin) ? origin : allowed[0];
   }
-
-  return headers;
-}
-
-export function jsonResponse(
-  body: unknown,
-  status: number,
-  headers: Record<string, string>
-): Response {
-  return Response.json(body, { status, headers });
+  return {
+    "Access-Control-Allow-Origin": allow,
+    "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+    "Access-Control-Allow-Methods": "POST, GET, OPTIONS",
+    "Access-Control-Max-Age": "86400",
+    "Vary": "Origin",
+  };
 }

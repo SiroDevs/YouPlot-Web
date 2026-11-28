@@ -18,15 +18,13 @@ export function BeaconAccountPanel({ purpose }: Readonly<{ purpose: AccountPurpo
   const [codeSent, setCodeSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
-  const repository = new BeaconAccountRepo();
-
   async function sendCode(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!email.trim() || displayName.trim().length < 2 || busy) return;
     setBusy(true);
     setFailed(false);
     try {
-      await repository.sendEmailCode(email, displayName);
+      await new BeaconAccountRepo().sendEmailCode(email, displayName);
       setCodeSent(true);
     } catch {
       setFailed(true);
@@ -41,7 +39,7 @@ export function BeaconAccountPanel({ purpose }: Readonly<{ purpose: AccountPurpo
     setBusy(true);
     setFailed(false);
     try {
-      await repository.verifyEmailCode(email, code, displayName);
+      await new BeaconAccountRepo().verifyEmailCode(email, code, displayName);
       await account.refreshProfile();
     } catch {
       setFailed(true);
@@ -54,7 +52,7 @@ export function BeaconAccountPanel({ purpose }: Readonly<{ purpose: AccountPurpo
     setBusy(true);
     setFailed(false);
     try {
-      await repository.signInWithGoogle();
+      await new BeaconAccountRepo().signInWithGoogle();
     } catch {
       setFailed(true);
       setBusy(false);
@@ -67,7 +65,7 @@ export function BeaconAccountPanel({ purpose }: Readonly<{ purpose: AccountPurpo
     setBusy(true);
     setFailed(false);
     try {
-      await repository.setDisplayName(displayName);
+      await new BeaconAccountRepo().setDisplayName(displayName);
       await account.refreshProfile();
     } catch {
       setFailed(true);
@@ -81,7 +79,7 @@ export function BeaconAccountPanel({ purpose }: Readonly<{ purpose: AccountPurpo
     setBusy(true);
     setFailed(false);
     try {
-      await repository.deleteAccount();
+      await new BeaconAccountRepo().deleteAccount();
       await clearBeaconLocalData();
     } catch {
       setFailed(true);
@@ -93,7 +91,7 @@ export function BeaconAccountPanel({ purpose }: Readonly<{ purpose: AccountPurpo
   async function signOut() {
     setBusy(true);
     try {
-      await repository.signOut();
+      await new BeaconAccountRepo().signOut();
     } catch {
       setFailed(true);
     } finally {

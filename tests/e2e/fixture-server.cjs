@@ -118,7 +118,7 @@ function buildSnapshot(slug) {
   if (slug.startsWith("x")) return null;
   const now = new Date();
   const status = slug.startsWith("p") ? "paused" : slug.startsWith("e") ? "ended" : "live";
-  const chatMode = slug.startsWith("c") ? "viewers" : "off";
+  const chatMode = slug.startsWith("c") ? "members" : "off";
   const galleryEnabled = slug.startsWith("g");
   const lastPointAt = slug.startsWith("s") ? new Date(now.getTime() - 3_900_000) : now;
   const pausedAt = status === "paused" ? now.toISOString() : null;

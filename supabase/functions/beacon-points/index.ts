@@ -1,109 +1,70 @@
-import { createAdminClient } from "../_shared/admin.ts";
-import { corsHeaders, jsonResponse } from "../_shared/cors.ts";
-import { readBearerToken, readJsonObject } from "../_shared/request.ts";
-import { sha256Hex } from "../_shared/tokens.ts";
+// POST /functions/v1/beacon-points
+// Auth: signed-in owner of the beacon. Body: { beacon_id, points: [{seq,t,lat,lng,acc?,spd?,brg?,alt?,bat?}] }
+// Idempotent on (beacon_id, seq), so the app can safely retry.
+import { admin, enforceRateLimit, ownedBeacon, requireUser } from "../_shared/clients.ts";
+import { HttpError, handler, json, readJson } from "../_shared/http.ts";
+import { isLat, isLng, uuid } from "../_shared/validate.ts";
 
-const MAX_BODY_BYTES = 64 * 1024;
 const MAX_POINTS = 100;
-const MAX_AGE_MS = 24 * 60 * 60 * 1000;
-const MAX_FUTURE_MS = 5 * 60 * 1000;
+const MAX_AGE_MS = 24 * 3600e3;
+const MAX_FUTURE_MS = 5 * 60e3;
 
-type IncomingPoint = {
-  seq: number;
-  t: number;
-  lat: number;
-  lng: number;
-  acc?: number;
-  spd?: number;
-  brg?: number;
-  alt?: number;
-  bat?: number;
-};
+const optNum = (v: unknown, min: number, max: number): number | null =>
+  typeof v === "number" && Number.isFinite(v) && v >= min && v <= max ? v : null;
 
-function validOptionalNumber(value: unknown): value is number | undefined {
-  return value === undefined || (typeof value === "number" && Number.isFinite(value));
-}
+Deno.serve(handler(["POST"], async (req) => {
+  const user = await requireUser(req);
+  const body = await readJson(req, 64 * 1024);
+  const beaconId = uuid(body.beacon_id, "beacon_id");
 
-function isValidPoint(value: unknown, now: number): value is IncomingPoint {
-  if (!value || typeof value !== "object") return false;
+  // Allows steady uploads plus bursts while the app drains an offline backlog.
+  await enforceRateLimit(`points:${beaconId}`, 120, 60, 10);
 
-  const point = value as Record<string, unknown>;
-  return Number.isSafeInteger(point.seq) && Number(point.seq) > 0
-    && Number.isSafeInteger(point.t) && Number(point.t) >= now - MAX_AGE_MS
-    && Number(point.t) <= now + MAX_FUTURE_MS
-    && typeof point.lat === "number" && Number.isFinite(point.lat) && Math.abs(point.lat) <= 90
-    && typeof point.lng === "number" && Number.isFinite(point.lng) && Math.abs(point.lng) <= 180
-    && validOptionalNumber(point.acc) && validOptionalNumber(point.spd)
-    && validOptionalNumber(point.brg) && validOptionalNumber(point.alt)
-    && (point.bat === undefined || (Number.isInteger(point.bat) && Number(point.bat) >= 0 && Number(point.bat) <= 100));
-}
-
-Deno.serve(async (request) => {
-  const headers = corsHeaders(request.headers.get("origin"));
-
-  if (request.method === "OPTIONS") return new Response("ok", { headers });
-  if (request.method !== "POST") return jsonResponse({ error: "method_not_allowed" }, 405, headers);
-
-  const token = readBearerToken(request);
-  if (!token) return jsonResponse({ error: "unauthorized" }, 401, headers);
-
-  const parsed = await readJsonObject(request, MAX_BODY_BYTES);
-  if (!parsed.ok) {
-    const status = parsed.error === "body_too_large" ? 413 : 400;
-    return jsonResponse({ error: parsed.error }, status, headers);
-  }
-  const payload = parsed.value as { points?: unknown };
-
-  if (!Array.isArray(payload.points) || payload.points.length > MAX_POINTS) {
-    return jsonResponse({ error: "invalid_points_batch" }, 400, headers);
+  const beacon = await ownedBeacon(beaconId, user.id);
+  if (beacon.status === "ended" || new Date(beacon.expires_at).getTime() < Date.now()) {
+    throw new HttpError(410, "gone");
   }
 
-  const admin = createAdminClient();
-  const { data: beacon, error: beaconError } = await admin
-    .from("beacons")
-    .select("id,status,expires_at")
-    .eq("publish_token_hash", await sha256Hex(token))
-    .maybeSingle();
-
-  if (beaconError) return jsonResponse({ error: "beacon_lookup_failed" }, 500, headers);
-  if (!beacon) return jsonResponse({ error: "unauthorized" }, 401, headers);
-  if (beacon.status === "ended" || new Date(beacon.expires_at).getTime() <= Date.now()) {
-    return jsonResponse({ error: "beacon_gone" }, 410, headers);
-  }
-  if (beacon.status === "paused") return jsonResponse({ error: "beacon_paused" }, 409, headers);
+  if (!Array.isArray(body.points)) throw new HttpError(400, "invalid_points");
+  if (body.points.length > MAX_POINTS) throw new HttpError(413, "batch_too_large");
 
   const now = Date.now();
-  const points = payload.points.filter((point): point is IncomingPoint => isValidPoint(point, now));
-  if (points.length === 0) return jsonResponse({ accepted: 0 }, 200, headers);
+  const clean: Record<string, number | null>[] = [];
+  let dropped = 0;
 
-  const { data: accepted, error } = await admin.rpc("ingest_points", {
-    p_beacon: beacon.id,
-    p_points: points.map((point) => ({
-      seq: point.seq,
-      t: point.t,
-      lat: point.lat,
-      lng: point.lng,
-      acc: point.acc ?? null,
-      spd: point.spd ?? null,
-      brg: point.brg ?? null,
-      alt: point.alt ?? null,
-      bat: point.bat ?? null
-    }))
-  });
+  for (const raw of body.points as unknown[]) {
+    const p = (typeof raw === "object" && raw !== null ? raw : {}) as Record<string, unknown>;
+    const ok =
+      typeof p.seq === "number" && Number.isSafeInteger(p.seq) && p.seq >= 0 &&
+      typeof p.t === "number" && Number.isFinite(p.t) && p.t > now - MAX_AGE_MS && p.t < now + MAX_FUTURE_MS &&
+      isLat(p.lat) && isLng(p.lng);
+    if (!ok) {
+      dropped++;
+      continue;
+    }
+    const bat = optNum(p.bat, 0, 100);
+    clean.push({
+      seq: p.seq as number,
+      t: Math.round(p.t as number),
+      lat: p.lat as number,
+      lng: p.lng as number,
+      acc: optNum(p.acc, 0, 10000),
+      spd: optNum(p.spd, 0, 150),      // m/s
+      brg: optNum(p.brg, 0, 360),
+      alt: optNum(p.alt, -500, 9000),
+      bat: bat === null ? null : Math.round(bat),
+    });
+  }
 
-  if (error) return jsonResponse({ error: "point_ingest_failed" }, 500, headers);
-  if (typeof accepted !== "number" || !Number.isSafeInteger(accepted)) {
-    return jsonResponse({ error: "point_ingest_failed" }, 500, headers);
+  if (clean.length === 0) {
+    return json(req, { accepted: 0, dropped, last_seq: null });
   }
-  if (accepted < 0) {
-    const retryAfterSeconds = Math.abs(accepted);
-    if (retryAfterSeconds > 60) return jsonResponse({ error: "point_ingest_failed" }, 500, headers);
-    return jsonResponse(
-      { error: "point_rate_limited" },
-      429,
-      { ...headers, "Retry-After": String(retryAfterSeconds) },
-    );
+
+  const { data, error } = await admin.rpc("ingest_points", { p_beacon: beaconId, p_points: clean });
+  if (error) {
+    console.error("ingest_points", error.message);
+    throw new HttpError(500, "internal_error");
   }
-  if (accepted > points.length) return jsonResponse({ error: "point_ingest_failed" }, 500, headers);
-  return jsonResponse({ accepted }, 200, headers);
-});
+  const res = data as { accepted: number; last_seq: number };
+  return json(req, { accepted: res.accepted, dropped, last_seq: res.last_seq });
+}));

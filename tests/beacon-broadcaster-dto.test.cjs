@@ -16,29 +16,51 @@ function loadBeaconDtos() {
   return dtoModule.exports;
 }
 
-const { ownerQueueSlug, parseBeaconResetLink } = loadBeaconDtos();
+const { ownerQueueSlug, parseBeaconOwnerCredentials } = loadBeaconDtos();
 const ownOrigin = "https://youplot.example";
-const oldSlug = "a".repeat(22);
 const newSlug = "b".repeat(22);
+const beaconId = "11111111-1111-4111-8111-111111111111";
+const clientRef = "web:22222222-2222-4222-8222-222222222222";
 
-// Accepts the server's same-origin rotated share URL.
-test("parses a valid rotated beacon link", () => {
-  assert.deepEqual(parseBeaconResetLink({
+// Accepts the server's same-origin Revision 2 create response.
+test("parses valid owner beacon credentials", () => {
+  assert.deepEqual(parseBeaconOwnerCredentials({
+    beacon_id: beaconId,
     slug: newSlug,
-    share_url: `${ownOrigin}/b/${newSlug}`
-  }, ownOrigin), { slug: newSlug, shareUrl: `${ownOrigin}/b/${newSlug}` });
+    share_url: `${ownOrigin}/b/${newSlug}`,
+    expires_at: "2026-12-01T12:00:00.000Z"
+  }, ownOrigin, clientRef), {
+    beaconId,
+    clientRef,
+    slug: newSlug,
+    shareUrl: `${ownOrigin}/b/${newSlug}`,
+    expiresAt: "2026-12-01T12:00:00.000Z",
+    nextSequence: 1
+  });
 });
 
-// Rejects capabilities that escape the expected origin or route.
-test("rejects malformed or cross-origin rotated links", () => {
-  assert.equal(parseBeaconResetLink({ slug: newSlug, share_url: `https://evil.example/b/${newSlug}` }, ownOrigin), null);
-  assert.equal(parseBeaconResetLink({ slug: newSlug, share_url: `${ownOrigin}/b/${oldSlug}` }, ownOrigin), null);
-  assert.equal(parseBeaconResetLink({ slug: newSlug, share_url: `${ownOrigin}/b/${newSlug}?token=x` }, ownOrigin), null);
-  assert.equal(parseBeaconResetLink({ slug: "short", share_url: `${ownOrigin}/b/short` }, ownOrigin), null);
+// Rejects malformed credentials and URLs that escape the expected origin or route.
+test("rejects malformed or cross-origin beacon credentials", () => {
+  assert.equal(parseBeaconOwnerCredentials({ beacon_id: beaconId, slug: newSlug,
+    share_url: `https://evil.example/b/${newSlug}`, expires_at: "2026-12-01T12:00:00.000Z" }, ownOrigin, clientRef), null);
+  assert.equal(parseBeaconOwnerCredentials({ beacon_id: beaconId, slug: newSlug,
+    share_url: `${ownOrigin}/b/${newSlug}?token=x`, expires_at: "2026-12-01T12:00:00.000Z" }, ownOrigin, clientRef), null);
+  assert.equal(parseBeaconOwnerCredentials({ beacon_id: "not-a-uuid", slug: newSlug,
+    share_url: `${ownOrigin}/b/${newSlug}`, expires_at: "2026-12-01T12:00:00.000Z" }, ownOrigin, clientRef), null);
+  assert.equal(parseBeaconOwnerCredentials({ beacon_id: beaconId, slug: "short",
+    share_url: `${ownOrigin}/b/short`, expires_at: "invalid" }, ownOrigin, clientRef), null);
 });
 
-// Keeps queued points under their original key after the public slug changes.
+// Keeps queued points under the same beacon ID when its public slug changes.
 test("preserves the offline queue key across link rotation", () => {
-  assert.equal(ownerQueueSlug({ slug: newSlug, queueSlug: oldSlug }), oldSlug);
-  assert.equal(ownerQueueSlug({ slug: newSlug }), newSlug);
+  const credentials = {
+    beaconId,
+    clientRef,
+    slug: newSlug,
+    shareUrl: `${ownOrigin}/b/${newSlug}`,
+    expiresAt: "2026-12-01T12:00:00.000Z",
+    nextSequence: 12
+  };
+  assert.equal(ownerQueueSlug(credentials), beaconId);
+  assert.equal(ownerQueueSlug({ ...credentials, slug: "c".repeat(22) }), beaconId);
 });

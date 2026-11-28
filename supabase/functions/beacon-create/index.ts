@@ -1,105 +1,86 @@
-import { createAdminClient } from "../_shared/admin.ts";
-import { corsHeaders, jsonResponse } from "../_shared/cors.ts";
-import { readJsonObject } from "../_shared/request.ts";
-import { createUrlSafeToken, sha256Hex } from "../_shared/tokens.ts";
+// POST /functions/v1/beacon-create
+// Auth: signed-in user (non-anonymous). Creates a beacon, or resumes the existing one for the same client_ref.
+import { admin, enforceRateLimit, requireUser, shareUrl } from "../_shared/clients.ts";
+import { HttpError, handler, json, readJson } from "../_shared/http.ts";
+import { bool, int, isLat, isLng, oneOf, round6, text, bad } from "../_shared/validate.ts";
 
-const MAX_BODY_BYTES = 16 * 1024;
-const MAX_ALIAS_LENGTH = 32;
-const MAX_TITLE_LENGTH = 80;
-const VALID_CHAT_MODES = new Set(["off", "owner_only", "viewers"]);
+const SPORTS = ["RUNNING", "CYCLING", "HIKING", "WALKING"] as const;
+const CHAT_MODES = ["off", "owner_only", "members"] as const;
 
-function cleanText(value: unknown, limit: number): string {
-  if (typeof value !== "string") return "";
-  return value.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, limit);
-}
+function cleanRoute(raw: unknown) {
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw !== "object" || Array.isArray(raw)) throw bad("route");
+  const r = raw as Record<string, unknown>;
 
-Deno.serve(async (request) => {
-  const headers = corsHeaders(request.headers.get("origin"));
-
-  if (request.method === "OPTIONS") return new Response("ok", { headers });
-  if (request.method !== "POST") return jsonResponse({ error: "method_not_allowed" }, 405, headers);
-
-  const parsed = await readJsonObject(request, MAX_BODY_BYTES);
-  if (!parsed.ok) {
-    const status = parsed.error === "body_too_large" ? 413 : 400;
-    return jsonResponse({ error: parsed.error }, status, headers);
-  }
-  const payload = parsed.value;
-
-  const rateLimitSalt = Deno.env.get("BEACON_RATE_LIMIT_SALT");
-  const webOrigin = Deno.env.get("WEB_APP_ORIGIN");
-  if (!rateLimitSalt || !webOrigin) {
-    return jsonResponse({ error: "server_configuration_error" }, 500, headers);
-  }
-  let appOrigin: URL;
-  try {
-    appOrigin = new URL(webOrigin);
-    if (appOrigin.protocol !== "https:" && appOrigin.hostname !== "localhost") {
-      throw new Error("invalid app origin");
-    }
-  } catch {
-    return jsonResponse({ error: "server_configuration_error" }, 500, headers);
+  const poly = r.polyline ?? [];
+  if (!Array.isArray(poly) || poly.length > 10000) throw bad("route");
+  const polyline: [number, number][] = [];
+  for (const p of poly) {
+    if (!Array.isArray(p) || p.length !== 2 || !isLat(p[0]) || !isLng(p[1])) throw bad("route");
+    polyline.push([round6(p[0]), round6(p[1])]);
   }
 
-  const alias = cleanText(payload.alias, MAX_ALIAS_LENGTH) || "Anonymous";
-  const title = cleanText(payload.title, MAX_TITLE_LENGTH) || null;
-  const chatMode = typeof payload.chat_mode === "string" && VALID_CHAT_MODES.has(payload.chat_mode)
-    ? payload.chat_mode
-    : "viewers";
-  const delaySeconds = Number.isInteger(payload.delay_seconds)
-    ? Number(payload.delay_seconds)
-    : 0;
-
-  if (delaySeconds < 0 || delaySeconds > 3600) {
-    return jsonResponse({ error: "invalid_delay" }, 400, headers);
-  }
-
-  const origin = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
-  const ipHash = await sha256Hex(rateLimitSalt + ":" + origin);
-  const admin = createAdminClient();
-  const { data: canCreate, error: rateLimitError } = await admin.rpc("consume_beacon_create_slot", {
-    p_address_hash: ipHash,
-    p_max_requests: 5,
-    p_window_seconds: 3600
+  const wps = r.waypoints ?? [];
+  if (!Array.isArray(wps) || wps.length > 200) throw bad("route");
+  const waypoints = wps.map((w) => {
+    if (typeof w !== "object" || w === null) throw bad("route");
+    const o = w as Record<string, unknown>;
+    if (!isLat(o.lat) || !isLng(o.lng)) throw bad("route");
+    const name = text(o.name, "route", { max: 60, optional: true }) ?? "";
+    const eta = typeof o.eta === "number" && Number.isFinite(o.eta) ? o.eta : null;
+    const order = typeof o.order === "number" && Number.isInteger(o.order) ? o.order : 0;
+    return { name, lat: round6(o.lat), lng: round6(o.lng), eta, order };
   });
 
-  if (rateLimitError) return jsonResponse({ error: "rate_limit_unavailable" }, 503, headers);
-  if (!canCreate) return jsonResponse({ error: "rate_limited" }, 429, headers);
+  return { polyline, waypoints };
+}
 
-  const publishToken = createUrlSafeToken(32);
-  const slug = createUrlSafeToken(16);
-  const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
-  const route = payload.route && typeof payload.route === "object" && !Array.isArray(payload.route)
-    ? payload.route
-    : null;
-  const showSpeed = typeof payload.show_speed === "boolean" ? payload.show_speed : true;
-  const sport = cleanText(payload.sport, 40) || null;
+Deno.serve(handler(["POST"], async (req) => {
+  const user = await requireUser(req);
+  await enforceRateLimit(`create:${user.id}`, 10, 3600, 300);
 
-  const { data: beacon, error } = await admin
-    .from("beacons")
-    .insert({
-      slug,
-      publish_token_hash: await sha256Hex(publishToken),
-      alias,
-      title,
-      sport,
-      chat_mode: chatMode,
-      show_speed: showSpeed,
-      delay_seconds: delaySeconds,
-      route,
-      expires_at: expiresAt
-    })
-    .select("id, slug, expires_at")
-    .single();
+  const body = await readJson(req, 512 * 1024);
 
-  if (error || !beacon) return jsonResponse({ error: "beacon_create_failed" }, 500, headers);
+  // Alias defaults to the user's chosen display name.
+  let alias = text(body.alias, "alias", { max: 32, optional: true });
+  if (!alias) {
+    const { data: prof } = await admin.from("profiles").select("display_name").eq("id", user.id).maybeSingle();
+    alias = prof?.display_name ?? "Anonymous";
+  }
 
-  const shareUrl = new URL("/b/" + beacon.slug, appOrigin.origin).toString();
-  return jsonResponse({
-    beacon_id: beacon.id,
-    slug: beacon.slug,
-    publish_token: publishToken,
-    share_url: shareUrl,
-    expires_at: beacon.expires_at
-  }, 201, headers);
-});
+  const params = {
+    p_owner: user.id,
+    p_client_ref: text(body.client_ref, "client_ref", { max: 64, optional: true }) ?? null,
+    p_alias: alias,
+    p_title: text(body.title, "title", { max: 80, optional: true }) ?? null,
+    p_sport: oneOf(body.sport, "sport", SPORTS, { optional: true }) ?? null,
+    p_chat_mode: oneOf(body.chat_mode, "chat_mode", CHAT_MODES, { fallback: "members" }),
+    p_show_speed: bool(body.show_speed, "show_speed", { fallback: true }),
+    p_delay_seconds: int(body.delay_seconds, "delay_seconds", { min: 0, max: 3600, fallback: 0 }),
+    p_expires_in_hours: int(body.expires_in_hours, "expires_in_hours", { min: 1, max: 720, fallback: 12 }),
+    p_route: cleanRoute(body.route),
+  };
+
+  const { data, error } = await admin.rpc("create_beacon", params);
+  if (error) {
+    switch (error.message) {
+      case "active_beacon_limit":
+        throw new HttpError(403, "active_beacon_limit");
+      case "route_too_large":
+        throw new HttpError(413, "route_too_large");
+      default:
+        console.error("create_beacon", error.message);
+        throw new HttpError(500, "internal_error");
+    }
+  }
+
+  const b = data as { id: string; slug: string; status: string; expires_at: string; existing: boolean };
+  return json(req, {
+    beacon_id: b.id,
+    slug: b.slug,
+    share_url: shareUrl(b.slug),
+    status: b.status,
+    expires_at: b.expires_at,
+    existing: b.existing,
+  }, b.existing ? 200 : 201);
+}));

@@ -1,107 +1,93 @@
-import { createAdminClient } from "../_shared/admin.ts";
-import { corsHeaders, jsonResponse } from "../_shared/cors.ts";
-import { readBearerToken, readJsonObject } from "../_shared/request.ts";
-import { sha256Hex } from "../_shared/tokens.ts";
+// POST /functions/v1/beacon-state
+// Auth: owner. Body: { beacon_id, status?, stats?, extend_hours?, title?, alias?, chat_mode?,
+//                      show_speed?, delay_seconds?, visibility? }
+// Making a beacon private rotates its slug (a database trigger does it), so the response returns the new link.
+import { admin, ownedBeacon, planFor, requireUser, enforceRateLimit, shareUrl } from "../_shared/clients.ts";
+import { HttpError, handler, json, readJson } from "../_shared/http.ts";
+import { bool, int, num, oneOf, text, uuid } from "../_shared/validate.ts";
 
-const MAX_BODY_BYTES = 16 * 1024;
-const MAX_ELAPSED_SECONDS = 31_536_000;
-const MAX_ROUTE_DISTANCE_KM = 1_000_000;
-const ALLOWED_STATS = new Set([
-  "dist_km", "elapsed_s", "eta_ms", "next_wp", "plan_day", "plan_days",
-]);
+const CHAT_MODES = ["off", "owner_only", "members"] as const;
+const STATUSES = ["live", "paused"] as const;
+const VISIBILITY = ["link", "private"] as const;
 
-// Validates and normalizes the stats object exposed to viewers.
-function parseStats(value: unknown): Record<string, unknown> | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  const source = value as Record<string, unknown>;
-  if (Object.keys(source).some((key) => !ALLOWED_STATS.has(key))) return null;
-
-  const normalized: Record<string, unknown> = {};
-  const numericBounds: Record<string, [number, number, boolean]> = {
-    dist_km: [0, MAX_ROUTE_DISTANCE_KM, false],
-    elapsed_s: [0, MAX_ELAPSED_SECONDS, true],
-    eta_ms: [0, Number.MAX_SAFE_INTEGER, true],
-    plan_day: [1, 365, true],
-    plan_days: [1, 365, true],
+function cleanStats(raw: unknown): Record<string, unknown> | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw !== "object" || Array.isArray(raw)) throw new HttpError(400, "invalid_stats");
+  const s = raw as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  const n = (k: string, min: number, max: number) => {
+    const v = num(s[k], "stats", { min, max, optional: true });
+    if (v !== undefined) out[k] = v;
   };
-  for (const [key, [minimum, maximum, integer]] of Object.entries(numericBounds)) {
-    const item = source[key];
-    if (item === undefined) continue;
-    if (key === "eta_ms" && item === null) {
-      normalized[key] = null;
-      continue;
-    }
-    if (typeof item !== "number" || !Number.isFinite(item)
-      || item < minimum || item > maximum || (integer && !Number.isSafeInteger(item))) {
-      return null;
-    }
-    normalized[key] = item;
-  }
-
-  const nextWaypoint = source.next_wp;
-  if (nextWaypoint !== undefined) {
-    if (nextWaypoint !== null && (typeof nextWaypoint !== "string" || nextWaypoint.length > 80)) {
-      return null;
-    }
-    normalized.next_wp = typeof nextWaypoint === "string"
-      ? nextWaypoint.replace(/[\u0000-\u001f\u007f]/g, "").trim()
-      : null;
-  }
-  return normalized;
+  n("dist_km", 0, 100000);
+  n("elapsed_s", 0, 31536000);
+  n("eta_ms", 0, 4102444800000);
+  const wp = text(s.next_wp, "stats", { max: 60, optional: true });
+  if (wp !== undefined) out.next_wp = wp;
+  const day = int(s.plan_day, "stats", { min: 1, max: 365, optional: true });
+  if (day !== undefined) out.plan_day = day;
+  const days = int(s.plan_days, "stats", { min: 1, max: 365, optional: true });
+  if (days !== undefined) out.plan_days = days;
+  return out;
 }
 
-Deno.serve(async (request) => {
-  const headers = corsHeaders(request.headers.get("origin"));
-  if (request.method === "OPTIONS") return new Response("ok", { headers });
-  if (request.method !== "POST") return jsonResponse({ error: "method_not_allowed" }, 405, headers);
+Deno.serve(handler(["POST"], async (req) => {
+  const user = await requireUser(req);
+  const body = await readJson(req);
+  const beaconId = uuid(body.beacon_id, "beacon_id");
+  await enforceRateLimit(`state:${beaconId}`, 60, 60, 10);
 
-  const token = readBearerToken(request);
-  if (!token) return jsonResponse({ error: "unauthorized" }, 401, headers);
-  const parsed = await readJsonObject(request, MAX_BODY_BYTES);
-  if (!parsed.ok) {
-    const status = parsed.error === "body_too_large" ? 413 : 400;
-    return jsonResponse({ error: parsed.error }, status, headers);
+  const beacon = await ownedBeacon(beaconId, user.id);
+  if (beacon.status === "ended") throw new HttpError(410, "gone");
+
+  const patch: Record<string, unknown> = {};
+
+  const status = oneOf(body.status, "status", STATUSES, { optional: true });
+  if (status) patch.status = status;
+
+  const stats = cleanStats(body.stats);
+  if (stats) patch.stats = stats;
+
+  const title = body.title === null ? null : text(body.title, "title", { max: 80, optional: true });
+  if (title !== undefined) patch.title = title;
+
+  const alias = text(body.alias, "alias", { max: 32, optional: true });
+  if (alias) patch.alias = alias;
+
+  const chatMode = oneOf(body.chat_mode, "chat_mode", CHAT_MODES, { optional: true });
+  if (chatMode) patch.chat_mode = chatMode;
+
+  const showSpeed = bool(body.show_speed, "show_speed", { optional: true });
+  if (showSpeed !== undefined) patch.show_speed = showSpeed;
+
+  const delay = int(body.delay_seconds, "delay_seconds", { min: 0, max: 3600, optional: true });
+  if (delay !== undefined) patch.delay_seconds = delay;
+
+  const visibility = oneOf(body.visibility, "visibility", VISIBILITY, { optional: true });
+  if (visibility) patch.visibility = visibility;
+
+  // Extend the viewing window (multi-day plans), capped by the plan.
+  const extend = int(body.extend_hours, "extend_hours", { min: 1, max: 720, optional: true });
+  if (extend !== undefined) {
+    const plan = await planFor(user.id);
+    const target = Date.now() + Math.min(extend, plan.max_expiry_hours) * 3600e3;
+    if (target > new Date(beacon.expires_at).getTime()) {
+      patch.expires_at = new Date(target).toISOString();
+    }
   }
 
-  if (Object.keys(parsed.value).some((key) => key !== "status" && key !== "stats")) {
-    return jsonResponse({ error: "invalid_state" }, 400, headers);
-  }
-  const beaconStatus = parsed.value.status;
-  if (beaconStatus !== "live" && beaconStatus !== "paused") {
-    return jsonResponse({ error: "invalid_status" }, 400, headers);
-  }
-  let stats: Record<string, unknown> | null | undefined;
-  if (Object.hasOwn(parsed.value, "stats")) {
-    stats = parsed.value.stats === null ? null : parseStats(parsed.value.stats) ?? undefined;
-    if (stats === undefined) return jsonResponse({ error: "invalid_stats" }, 400, headers);
-  }
+  if (Object.keys(patch).length === 0) throw new HttpError(400, "nothing_to_update");
 
-  const admin = createAdminClient();
-  const { data: beacon, error: lookupError } = await admin
+  const { data, error } = await admin
     .from("beacons")
-    .select("id,status,expires_at")
-    .eq("publish_token_hash", await sha256Hex(token))
-    .maybeSingle();
-  if (lookupError) return jsonResponse({ error: "beacon_lookup_failed" }, 500, headers);
-  if (!beacon) return jsonResponse({ error: "unauthorized" }, 401, headers);
-  if (beacon.status === "ended" || new Date(beacon.expires_at).getTime() <= Date.now()) {
-    return jsonResponse({ error: "beacon_gone" }, 410, headers);
+    .update(patch)
+    .eq("id", beaconId)
+    .select("slug, status, visibility, chat_mode, expires_at")
+    .single();
+  if (error || !data) {
+    console.error("beacon-state update", error?.message);
+    throw new HttpError(500, "internal_error");
   }
 
-  const update: Record<string, unknown> = {
-    status: beaconStatus,
-    paused_at: beaconStatus === "paused" ? new Date().toISOString() : null,
-  };
-  if (stats !== undefined) update.stats = stats;
-  const { data: saved, error: updateError } = await admin
-    .from("beacons")
-    .update(update)
-    .eq("id", beacon.id)
-    .neq("status", "ended")
-    .gt("expires_at", new Date().toISOString())
-    .select("status")
-    .maybeSingle();
-  if (updateError) return jsonResponse({ error: "beacon_update_failed" }, 500, headers);
-  if (!saved) return jsonResponse({ error: "beacon_gone" }, 410, headers);
-  return jsonResponse({ status: saved.status }, 200, headers);
-});
+  return json(req, { ...data, share_url: shareUrl(data.slug) });
+}));
