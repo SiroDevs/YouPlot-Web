@@ -101,6 +101,8 @@ All take/return JSON, accept `Authorization: Bearer <user access token>` (plus t
 | `beacon-purge` | cron only | header `x-cron-secret` | `{ended_stale, deleted, failed}` | `401` |
 | `account-delete` | the user | `{confirm:"DELETE"}` | `{deleted:true}` | `400 confirmation_required` |
 
+When `beacon-create` receives a valid existing `client_ref`, it resumes that beacon on the same slug, applies the latest sharing options, and resets its expiry to the requested duration capped by the owner's current plan. An expired or ended beacon is not resumed.
+
 Why some operations are RPCs, not functions: chat posting, moderation, display name, slug reset and all reads need no secrets or Storage API, so they run as SQL RPCs through PostgREST with the caller's own JWT (lower latency, atomic with their checks). Edge Functions are used where the service role or the Storage API is genuinely required (create with plan limits, validated ingest, uploads, signed URLs, purge, account deletion).
 
 ### Photo upload sequence (Android and web owner panel)

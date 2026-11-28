@@ -133,6 +133,12 @@ declare
   tries  int := 0;
 begin
   select * into pl from public.current_plan(p_owner);
+  hrs := greatest(1, least(coalesce(p_expires_in_hours, 12), pl.max_expiry_hours));
+
+  if p_route is not null
+     and jsonb_array_length(coalesce(p_route -> 'polyline', '[]'::jsonb)) > pl.max_route_points then
+    raise exception 'route_too_large' using errcode = 'PT413';
+  end if;
 
   -- Resume an existing beacon for the same client_ref (e.g. day 2 of the same plan).
   if p_client_ref is not null then
@@ -141,6 +147,19 @@ begin
       limit 1;
     if found then
       if b.expires_at > now() then
+        -- A deliberate create call resumes the same link and renews it within the plan cap.
+        update public.beacons
+           set status = 'live',
+               alias = p_alias,
+               title = p_title,
+               sport = p_sport,
+               chat_mode = p_chat_mode,
+               show_speed = p_show_speed,
+               delay_seconds = p_delay_seconds,
+               route = p_route,
+               expires_at = now() + make_interval(hours => hrs)
+         where id = b.id
+         returning * into b;
         return jsonb_build_object('id', b.id, 'slug', b.slug, 'status', b.status,
                                   'expires_at', b.expires_at, 'existing', true);
       end if;
@@ -153,13 +172,6 @@ begin
   if active >= pl.max_active_beacons then
     raise exception 'active_beacon_limit' using errcode = 'PT403';
   end if;
-
-  if p_route is not null
-     and jsonb_array_length(coalesce(p_route -> 'polyline', '[]'::jsonb)) > pl.max_route_points then
-    raise exception 'route_too_large' using errcode = 'PT413';
-  end if;
-
-  hrs := greatest(1, least(coalesce(p_expires_in_hours, 12), pl.max_expiry_hours));
 
   loop
     tries := tries + 1;

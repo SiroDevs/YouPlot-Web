@@ -41,6 +41,7 @@ The owner confirmed Paystack is not planned and the release keystore remained pr
 - [x] B2.4 Add maintenance functions, stale-beacon cleanup, purge scheduling snippet, and an RLS probe.
 - [x] B2.5 Type-check the supplied Edge Functions with the included strict TypeScript configuration and stubs.
 - [ ] B2.6 Run the migrations and RLS probe on a local/staging Supabase project; check Realtime, Storage, cron, and deployed function behavior. **Owner: user**
+- [x] B2.7 Resume a valid plan beacon on its existing link, apply the latest sharing options, and renew expiry within the current plan cap.
 
 The Revision 2 backend source is integrated, but it has not been applied to a database or deployed. The Supabase CLI, Deno, and PostgreSQL client are unavailable here; config keys and database behavior still need the owner’s local/staging validation.
 
@@ -62,6 +63,7 @@ The Revision 2 backend source is integrated, but it has not been applied to a da
 - [x] A2.11 Add pre-start live opt-in; persist Go Live defaults for alias, expiry, delay, speed visibility, and chat mode in Android Settings. The app and Revision 2 create function validate `expires_in_hours`; the backend applies the signed-in user's plan cap.
 - [x] A2.12 Keep one beacon identity, link, and sequence across activities in the same plan using stable `client_ref`; owner deployment must honor the Revision 2 contract.
 - [x] A2.13 Default new beacon links to 12 hours and schedule a durable four-hour live reminder that rechecks status and expiry before notifying.
+- [x] A2.14 Resume a locally paused plan beacon from a new activity while recovering the server sequence.
 
 ## Phase 3 — Web viewer
 
@@ -121,6 +123,6 @@ Android beacon history is local to Room; the Supabase session is encrypted in An
 - [ ] V7.5b Run backend idempotency/bad-data/load probes, real backend reconnect/moderation checks and low-end-device review. `:feature:route:compileDebugKotlin` passes, and Android 17 AVD walkthroughs visually confirmed the driving-profile suitability warning and tracker startup. A 768 MB profile stalled with system-server ANRs; a 1.5 GB profile exercised route comparison and tracker start/stop after one recoverable System UI ANR. This emulator has no host KVM and is not a physical low-end device. A Compose UI assertion still cannot run because Espresso fails before the assertion on Android 17 with `NoSuchMethodException: android.hardware.input.InputManager.getInstance`. Android route candidates still use OSRM `/driving` for every sport. Mobile Lighthouse was run against the local production build with mocked Supabase: home 96/100 performance, 100 accessibility, 100 best practices, 100 SEO; viewer 94 performance, 100 accessibility, 96 best practices, 50 SEO (expected from `noindex`).
 - [ ] V7.6 Complete field/battery tests and staging/production privacy, Play Console, provider, monitoring and abuse-response gates.
 
-Current verification: Android `:app:assembleDebug`, all 25 `:app:testDebugUnitTest` tests, and all three `:app:connectedDebugAndroidTest` tests pass. After A2.13, `:feature:tracker:compileDebugKotlin`, `:app:assembleDebug`, and `:app:testDebugUnitTest` also pass. Android upload retries honor `Retry-After`; permanent client errors no longer strand batches in the retry queue. Web `npm test` passes all six Node tests, `npm run build` passes, and all 12 mocked Playwright E2E tests pass. The supplied Supabase Edge Functions pass `tsc --noEmit --strict -p supabase/typecheck/tsconfig.json` against the included stubs; this does not validate real Supabase types or SQL behavior. No Supabase migration has been run and no live service has been used; local/staging validation remains with the owner.
+Current verification: Android `:app:assembleDebug`, all 25 `:app:testDebugUnitTest` tests, and all four `:app:connectedDebugAndroidTest` tests pass, including paused plan-beacon resumption and sequence recovery. Android upload retries honor `Retry-After`; permanent client errors no longer strand batches in the retry queue. Web `npm test` passes all six Node tests, `npm run build` passes, and all 12 mocked Playwright E2E tests pass. The supplied Supabase Edge Functions pass `tsc --noEmit --strict -p supabase/typecheck/tsconfig.json` against the included stubs; this does not validate real Supabase types or SQL behavior. No Supabase migration has been run and no live service has been used; local/staging validation remains with the owner.
 
 - [x] C2.9 Adapt Web snapshot, live-state, and gallery reads to Revision 2 RPC and Edge Function responses.
