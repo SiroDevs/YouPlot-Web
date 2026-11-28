@@ -22,9 +22,9 @@ export class BeaconChatRepo {
   }
 
   // Posts one message with the signed-in account's profile name.
-  async sendMessage(slug: string, body: string): Promise<BeaconChatMessage> {
+  async sendMessage(slug: string, body: string, clientMessageId: string): Promise<BeaconChatMessage> {
     const { data, error } = await this.client.rpc("post_chat_message", {
-      p_slug: slug, p_body: body
+      p_slug: slug, p_body: body, p_client_message_id: clientMessageId
     });
     if (error) throw rpcError(error.message);
     const message = parseBeaconChatMessage(data);
@@ -58,8 +58,9 @@ export class BeaconChatRepo {
 // Maps known Postgres RPC error codes to localizable client keys.
 function rpcError(message: string): BeaconChatError {
   const code = ["rate_limited", "muted", "chat_closed", "name_required", "account_required",
-    "invalid_body", "not_found", "unauthorized", "forbidden"].includes(message)
+    "invalid_body", "idempotency_conflict", "not_found", "unauthorized", "forbidden"].includes(message)
     ? message : "chat_unavailable";
-  const status = code === "rate_limited" ? 429 : code === "unauthorized" ? 401 : code === "chat_unavailable" ? null : 403;
+  const status = code === "rate_limited" ? 429 : code === "unauthorized" ? 401
+    : code === "idempotency_conflict" ? 409 : code === "chat_unavailable" ? null : 403;
   return new BeaconChatError(code, status);
 }

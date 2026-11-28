@@ -78,13 +78,15 @@ export function BeaconChatPanel({ snapshot }: Readonly<{ snapshot: BeaconSnapsho
           </div>
           <p>{message.body}</p>
           {message.delivery === "failed" && <p className="beacon-chat-failed">{copy.chatNotSent}</p>}
-          {isOwner && message.delivery !== "sending" && <div className="beacon-chat-moderation">
+          {message.delivery === "queued" && <p className="beacon-chat-queued">{copy.chatQueued}</p>}
+          {message.delivery === "sending" && <p className="beacon-chat-delivery">{copy.chatSending}</p>}
+          {isOwner && !message.delivery && <div className="beacon-chat-moderation">
             {message.sender_kind === "viewer" && <button type="button" disabled={chat.moderating.has(message.id)}
               onClick={() => void chat.muteMessage(message.id)}>{copy.chatMuteMember}</button>}
             <button type="button" disabled={chat.moderating.has(message.id)}
               onClick={() => void chat.deleteMessage(message.id)}>{copy.chatDeleteMessage}</button>
           </div>}
-          {message.delivery !== "sending" && <button className="beacon-chat-report" type="button"
+          {!message.delivery && <button className="beacon-chat-report" type="button"
             disabled={chat.reported.has(message.id)} onClick={() => void chat.reportMessage(message.id)}>
             {chat.reported.has(message.id) ? copy.chatReported : copy.chatReport}
           </button>}

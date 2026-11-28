@@ -83,7 +83,9 @@ The Android app includes email/password and Google Credential Manager sign-in, e
 ## Phase 4 — Chat
 
 - [x] B4.1 Add chat, reports, rate limits and owner moderation RPCs with account authorization.
+- [x] B4.2 Add idempotent client message IDs so browser retries cannot duplicate chat rows.
 - [x] W4.1 Add text-only viewer chat, history, reporting and plain-text rendering.
+- [x] W4.2 Queue offline viewer messages and retry transient failures up to three times after reconnecting.
 - [x] A4.1 Add owner chat-mode controls and viewer mute/delete actions.
 - [x] A4.2 Add localized owner quick replies to the Android tracker chat panel.
 - [x] A4.3 Add localized notification quick replies while keeping tracking and beacon controls accessible in separate notifications.

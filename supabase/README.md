@@ -13,7 +13,7 @@ Broadcasters no longer need a per-beacon "publish token": every write is authori
 ```
 YouPlot-Web/
 └─ supabase/
-   ├─ migrations/        0001 … 0012 (apply in order)
+   ├─ migrations/        0001 … 0013 (apply in order)
    ├─ functions/         9 Edge Functions + _shared helpers
    ├─ snippets/          schedule_purge.sql (run once, by hand)
    ├─ tests/             rls_probe.sql (run on staging)
@@ -32,7 +32,7 @@ YouPlot-Web/
 ```bash
 # Run commands from the YouPlot-Web repository root.
 supabase link --project-ref <PROJECT_REF>
-supabase db push                                   # applies 0001 … 0012
+supabase db push                                   # applies 0001 … 0013
 cp supabase/.env.example supabase/.env && edit supabase/.env
 supabase secrets set --env-file supabase/.env
 supabase functions deploy                          # deploys all functions
@@ -68,6 +68,7 @@ Local development from the repository root: `supabase start`, then `supabase db 
 | `0010_rpc_reads.sql` | Public snapshot, point backfill, chat history, and media path reads |
 | `0011_rpc_chat.sql` | Account-authorized chat posting, deletion, mute, and report RPCs |
 | `0012_maintenance.sql` | `end_stale_beacons`, `expired_beacon_ids`, `anonymize_user_messages` |
+| `0013_chat_idempotency.sql` | Stable client message IDs so queued browser chat retries cannot create duplicate rows |
 
 Design rules the SQL follows:
 

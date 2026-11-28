@@ -1,20 +1,5 @@
 const { expect, test } = require("@playwright/test");
-
-// Creates a valid test capability slug carrying one lifecycle state prefix.
-const slugFor = (prefix) => `${prefix}${"a".repeat(21)}`;
-
-// Seeds an authenticated Revision 2 account session in the Supabase browser cookie.
-async function seedSignedInAccount(page) {
-  await page.addInitScript(() => {
-    const session = {
-      access_token: "fixture-access-token", token_type: "bearer", expires_in: 3600,
-      expires_at: Math.floor(Date.now() / 1000) + 3600, refresh_token: "fixture-refresh-token",
-      user: { id: "f31904e7-794b-4815-9519-4da667f8d800", aud: "authenticated", role: "authenticated", is_anonymous: false }
-    };
-    const encoded = btoa(JSON.stringify(session)).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
-    document.cookie = `sb-127-auth-token=base64-${encoded}; path=/; SameSite=Lax`;
-  });
-}
+const { seedSignedInAccount, slugFor } = require("./beacon-chat-fixtures.cjs");
 
 // Confirms the live snapshot and current-location state render from mocked data.
 test("renders a live beacon", async ({ page }) => {

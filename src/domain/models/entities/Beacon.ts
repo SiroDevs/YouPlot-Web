@@ -8,7 +8,7 @@ export type BeaconChatMessage = {
   sender_name: string;
   body: string;
   created_at: string;
-  delivery?: "sending" | "failed";
+  delivery?: "sending" | "queued" | "failed";
 };
 
 export type BeaconMedia = {

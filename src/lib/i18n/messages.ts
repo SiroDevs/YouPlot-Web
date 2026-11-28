@@ -121,6 +121,7 @@ export const messages = {
       chatMessage: "Message",
       chatSend: "Send",
       chatSending: "Sending",
+      chatQueued: "Queued. This message will send when you’re back online.",
       chatLoading: "Loading messages",
       chatOlder: "Load older messages",
       chatNoMessages: "No messages yet",

@@ -6,6 +6,7 @@ import type { BeaconChatMessage } from "@/domain/models/entities/Beacon";
 import { parseRealtimeBeaconChatDeletion, parseRealtimeBeaconChatMessage } from "@/application/dtos/BeaconChatDto";
 import { BeaconChatError, BeaconChatRepo } from "@/infrastructure/repos/BeaconChatRepo";
 import { createSupabaseBrowserClient, ensureAnonymousViewer } from "@/infrastructure/supabase/browser";
+import { useBeaconChatOutbox } from "@/hooks/useBeaconChatOutbox";
 
 // Loads, sends, and moderates text chat for one beacon link.
 export function useBeaconChat(slug: string, status: string) {
@@ -106,6 +107,13 @@ export function useBeaconChat(slug: string, status: string) {
     };
   }, [mergeMessage, mergeMessages, slug, status]);
 
+  const sendToRepository = useCallback((messageSlug: string, body: string, clientMessageId: string) => {
+    const repository = repositoryRef.current;
+    if (!repository) throw new BeaconChatError("chat_unavailable", null);
+    return repository.sendMessage(messageSlug, body, clientMessageId);
+  }, []);
+  const sendMessage = useBeaconChatOutbox(slug, sendToRepository, mergeMessage, setMessages, setError);
+
   const loadOlder = useCallback(async () => {
     const repository = repositoryRef.current;
     const firstMessage = messagesRef.current[0];
@@ -121,27 +129,6 @@ export function useBeaconChat(slug: string, status: string) {
       setLoadingOlder(false);
     }
   }, [hasMore, loadingOlder, mergeMessages, slug]);
-
-  const sendMessage = useCallback(async (body: string, senderName: string) => {
-    const repository = repositoryRef.current;
-    if (!repository) return false;
-    const temporaryId = `pending-${crypto.randomUUID()}`;
-    mergeMessage({ id: temporaryId, sender_kind: "viewer", sender_name: senderName, body,
-      created_at: new Date().toISOString(), delivery: "sending" });
-    try {
-      const message = await repository.sendMessage(slug, body);
-      setMessages((current) => current.filter((item) => item.id !== temporaryId));
-      mergeMessage(message);
-      setError(null);
-      return true;
-    } catch (cause) {
-      const failure = cause instanceof BeaconChatError ? cause : new BeaconChatError("chat_unavailable", null);
-      setError(failure.code);
-      setMessages((current) => current.map((item) => item.id === temporaryId
-        ? { ...item, delivery: "failed" } : item));
-      return false;
-    }
-  }, [mergeMessage, slug]);
 
   const moderateMessage = useCallback(async (messageId: string, action: "delete" | "mute") => {
     const repository = repositoryRef.current;

@@ -12,3 +12,4 @@ supabase/.branches/
 .wakatime-project
 test-results/
 playwright-report/
+files/
