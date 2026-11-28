@@ -128,7 +128,8 @@ main {
 .beacon-chat-message-heading time { margin-left: auto; color: #53615a; }
 .beacon-chat-message p { margin: 7px 0 0; white-space: pre-wrap; }
 .beacon-chat-report,
-.beacon-chat-older { justify-self: start; border: 0; background: transparent; color: #38624f; padding: 4px 0; cursor: pointer; text-decoration: underline; }
+.beacon-chat-older,
+.beacon-chat-moderation button { justify-self: start; border: 0; background: transparent; color: #38624f; padding: 4px 0; cursor: pointer; text-decoration: underline; }
 .beacon-chat-failed,
 .beacon-chat-error { color: #8a3b32; }
 .beacon-chat-note,
@@ -140,7 +141,9 @@ main {
 .beacon-chat-form textarea { resize: vertical; }
 .beacon-chat-form button:disabled,
 .beacon-chat-heading button:disabled,
-.beacon-chat-report:disabled { cursor: not-allowed; opacity: 0.55; }
+.beacon-chat-report:disabled,
+.beacon-chat-moderation button:disabled { cursor: not-allowed; opacity: 0.55; }
+.beacon-chat-moderation { display: flex; gap: 12px; flex-wrap: wrap; }
 .beacon-chat-skeleton-row { display: grid; gap: 8px; padding: 10px 0; }
 .beacon-chat-skeleton-name { width: 120px; height: 14px; }
 .beacon-chat-skeleton-line { width: min(360px, 90%); height: 22px; }

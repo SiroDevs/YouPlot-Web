@@ -16,6 +16,8 @@ export function useBeaconChat(slug: string, status: string) {
   const [connected, setConnected] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reported, setReported] = useState<Set<string>>(() => new Set());
+  const [moderating, setModerating] = useState<Set<string>>(() => new Set());
+  const [moderationNotice, setModerationNotice] = useState<string | null>(null);
   const repositoryRef = useRef<BeaconChatRepo | null>(null);
   const messagesRef = useRef(messages);
   messagesRef.current = messages;
@@ -141,6 +143,33 @@ export function useBeaconChat(slug: string, status: string) {
     }
   }, [mergeMessage, slug]);
 
+  const moderateMessage = useCallback(async (messageId: string, action: "delete" | "mute") => {
+    const repository = repositoryRef.current;
+    if (!repository) return false;
+    setModerating((current) => new Set(current).add(messageId));
+    setModerationNotice(null);
+    try {
+      if (action === "delete") {
+        await repository.deleteMessage(messageId);
+        setMessages((current) => current.filter((message) => message.id !== messageId));
+      } else {
+        await repository.muteMessage(messageId);
+      }
+      setError(null);
+      setModerationNotice(action === "delete" ? "message_deleted" : "member_muted");
+      return true;
+    } catch {
+      setError("moderation_unavailable");
+      return false;
+    } finally {
+      setModerating((current) => {
+        const next = new Set(current);
+        next.delete(messageId);
+        return next;
+      });
+    }
+  }, []);
+
   const reportMessage = useCallback(async (messageId: string) => {
     const repository = repositoryRef.current;
     if (!repository) return false;
@@ -155,5 +184,10 @@ export function useBeaconChat(slug: string, status: string) {
     }
   }, []);
 
-  return { messages, loading, loadingOlder, hasMore, connected, error, reported, loadOlder, sendMessage, reportMessage };
+  return {
+    messages, loading, loadingOlder, hasMore, connected, error, reported, moderating, moderationNotice,
+    loadOlder, sendMessage, reportMessage,
+    deleteMessage: (id: string) => moderateMessage(id, "delete"),
+    muteMessage: (id: string) => moderateMessage(id, "mute"),
+  };
 }

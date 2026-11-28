@@ -8,7 +8,7 @@ The owner’s side bundle at `files/` revises broadcaster authentication to Supa
 
 - [x] C2.1 Add reusable web email-code and Google account flows, Google OAuth callback, account-name setup, and account deletion; keep anonymous sessions for viewing.
 - [x] C2.2 Move web chat posting, display names, reporting, and Realtime event handling to Revision 2 RPCs.
-- [ ] C2.8 Add owner chat moderation controls for deleting messages and muting members.
+- [x] C2.8 Add owner chat moderation controls for deleting messages and muting members.
 - [x] C2.3 Move `/go` broadcaster calls to signed-in sessions, a stable `client_ref`, resumable beacon creation, and server-backed sequence recovery.
 - [ ] C2.4 Add Android email/password, Google, secure session refresh, auth callback handling, and account deletion.
 - [ ] C2.5 Rebase the side Room model onto an additive v7→v8 migration, preserving activity and track-point data while making beacon state plan-scoped.

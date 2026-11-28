@@ -20,6 +20,7 @@ export function BeaconChatPanel({ snapshot }: Readonly<{ snapshot: BeaconSnapsho
   const endRef = useRef<HTMLDivElement>(null);
   const chat = useBeaconChat(snapshot.beacon.slug, snapshot.beacon.status);
   const account = useBeaconAccount();
+  const isOwner = snapshot.beacon.is_owner;
   const canSend = snapshot.beacon.status === "live" && account.isAccountSignedIn && account.isNameSet &&
     (snapshot.beacon.chat_mode === "members" || snapshot.beacon.is_owner);
 
@@ -77,6 +78,12 @@ export function BeaconChatPanel({ snapshot }: Readonly<{ snapshot: BeaconSnapsho
           </div>
           <p>{message.body}</p>
           {message.delivery === "failed" && <p className="beacon-chat-failed">{copy.chatNotSent}</p>}
+          {isOwner && message.delivery !== "sending" && <div className="beacon-chat-moderation">
+            {message.sender_kind === "viewer" && <button type="button" disabled={chat.moderating.has(message.id)}
+              onClick={() => void chat.muteMessage(message.id)}>{copy.chatMuteMember}</button>}
+            <button type="button" disabled={chat.moderating.has(message.id)}
+              onClick={() => void chat.deleteMessage(message.id)}>{copy.chatDeleteMessage}</button>
+          </div>}
           {message.delivery !== "sending" && <button className="beacon-chat-report" type="button"
             disabled={chat.reported.has(message.id)} onClick={() => void chat.reportMessage(message.id)}>
             {chat.reported.has(message.id) ? copy.chatReported : copy.chatReport}
@@ -85,6 +92,8 @@ export function BeaconChatPanel({ snapshot }: Readonly<{ snapshot: BeaconSnapsho
       </ol>
       <div ref={endRef} />
       {errorMessage && <p className="beacon-chat-error" role="status">{errorMessage}</p>}
+      {chat.moderationNotice === "message_deleted" && <p role="status">{copy.chatMessageDeleted}</p>}
+      {chat.moderationNotice === "member_muted" && <p role="status">{copy.chatMemberMuted}</p>}
       {snapshot.beacon.chat_mode === "owner_only" && !snapshot.beacon.is_owner && <p className="beacon-chat-note">{copy.ownerOnly}</p>}
       {snapshot.beacon.status === "paused" && <p className="beacon-chat-note">{copy.chatPaused}</p>}
       {snapshot.beacon.status === "ended" && <p className="beacon-chat-note">{copy.chatEnded}</p>}
@@ -104,6 +113,7 @@ function getChatError(copyText: typeof copy, error: string | null): string | nul
   if (error === "muted") return copyText.chatMuted;
   if (error === "account_required" || error === "name_required") return copyText.chatAccountRequired;
   if (error === "report_unavailable") return copyText.chatReportUnavailable;
+  if (error === "moderation_unavailable") return copyText.chatModerationUnavailable;
   return error ? copyText.chatUnavailable : null;
 }
 

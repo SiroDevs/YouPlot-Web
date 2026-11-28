@@ -32,6 +32,20 @@ export class BeaconChatRepo {
     return message;
   }
 
+  // Deletes a message through the caller-authenticated SQL RPC.
+  async deleteMessage(messageId: string): Promise<void> {
+    const { error } = await this.client.rpc("delete_chat_message", { p_message_id: messageId });
+    if (error) throw rpcError(error.message);
+  }
+
+  // Mutes the sender of a message through the owner RPC.
+  async muteMessage(messageId: string): Promise<void> {
+    const { error } = await this.client.rpc("mute_chat_user", {
+      p_message_id: messageId, p_muted: true
+    });
+    if (error) throw rpcError(error.message);
+  }
+
   // Reports a message through the caller-authenticated SQL RPC.
   async reportMessage(messageId: string): Promise<void> {
     const { error } = await this.client.rpc("report_chat_message", {
