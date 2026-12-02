@@ -118,7 +118,7 @@ function start() {
       ...process.env,
       NEXT_TELEMETRY_DISABLED: "1",
       NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:3101",
-      NEXT_PUBLIC_SUPABASE_ANON_KEY: "playwright-test-anon-key",
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "playwright-test-anon-key",
       NEXT_PUBLIC_APP_URL: "http://127.0.0.1:3100",
       NEXT_PUBLIC_ABUSE_CONTACT: "support@example.test"
     };
