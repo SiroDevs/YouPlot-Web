@@ -333,45 +333,6 @@ create trigger beacons_rotate_on_private
   before update of visibility on public.beacons
   for each row execute function public.beacons_rotate_on_private();
 
--- Tell connected viewers about state changes. Point uploads touch only last_point_at/last_seq,
--- which are deliberately NOT in the column list, so they do not trigger this.
-create or replace function public.broadcast_beacon_state()
-returns trigger
-language plpgsql
-security definer
-set search_path = ''
-as $$
-begin
-  if old.slug is distinct from new.slug then
-    -- Link was reset or made private: kick everyone still on the old topic.
-    perform realtime.send(jsonb_build_object('status', 'revoked'), 'state', 'beacon:' || old.slug, true);
-  end if;
-
-  perform realtime.send(
-    jsonb_build_object(
-      'status',        new.status,
-      'title',         new.title,
-      'alias',         new.alias,
-      'chat_mode',     new.chat_mode,
-      'show_speed',    new.show_speed,
-      'delay_seconds', new.delay_seconds,
-      'stats',         new.stats,
-      'expires_at',    new.expires_at,
-      'ended_at',      new.ended_at
-    ),
-    'state', 'beacon:' || new.slug, true);
-  return null;
-end
-$$;
-
-create trigger beacons_broadcast_state
-  after update of status, title, alias, chat_mode, show_speed, delay_seconds, stats,
-                  expires_at, ended_at, slug, visibility
-  on public.beacons
-  for each row
-  when (old.* is distinct from new.*)
-  execute function public.broadcast_beacon_state();
-
 -- Atomic, idempotent create with plan limits. Service role only (called by beacon-create).
 create or replace function public.create_beacon(
   p_owner            uuid,
@@ -774,18 +735,6 @@ on conflict (id) do update
       file_size_limit    = excluded.file_size_limit,
       allowed_mime_types = excluded.allowed_mime_types;
 
--- Only the beacon's owner can touch objects, and only inside the folder named after their beacon id.
--- Viewers never get direct access; they use signed URLs created by an Edge Function.
-create policy "beacon-media: owner can upload" on storage.objects
-  for insert to authenticated
-  with check (
-    bucket_id = 'beacon-media'
-    and exists (select 1 from public.beacons b
-                where b.id::text = (storage.foldername(name))[1]
-                  and b.owner_id = (select auth.uid())
-                  and b.expires_at > now())
-  );
-
 create policy "beacon-media: owner can read" on storage.objects
   for select to authenticated
   using (
@@ -1057,71 +1006,6 @@ grant execute on function public.get_media_paths(text) to anon, authenticated;
 -- Source migration: 0011_rpc_chat.sql
 -- Account-authorized chat write and moderation RPCs.
 
--- Post a message. Requires a real (non-anonymous) account with a chosen display name.
-create or replace function public.post_chat_message(p_slug text, p_body text)
-returns jsonb
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  uid  uuid := (select auth.uid());
-  b    public.beacons;
-  prof public.profiles;
-  kind text;
-  clean text;
-  m    public.beacon_messages;
-begin
-  if uid is null then
-    raise exception 'unauthorized' using errcode = 'PT401';
-  end if;
-  if public.is_anonymous_user() then
-    raise exception 'account_required' using errcode = 'PT403';
-  end if;
-
-  b := public.viewable_beacon(p_slug);
-  if b.id is null then
-    raise exception 'not_found' using errcode = 'PT404';
-  end if;
-  if b.status = 'ended' or b.chat_mode = 'off' then
-    raise exception 'chat_closed' using errcode = 'PT403';
-  end if;
-
-  kind := case when b.owner_id = uid then 'owner' else 'member' end;
-  if b.chat_mode = 'owner_only' and kind <> 'owner' then
-    raise exception 'chat_closed' using errcode = 'PT403';
-  end if;
-
-  if exists (select 1 from public.beacon_muted_users where beacon_id = b.id and user_id = uid) then
-    raise exception 'muted' using errcode = 'PT403';
-  end if;
-
-  select * into prof from public.profiles where id = uid;
-  if not found or not prof.name_set then
-    raise exception 'name_required' using errcode = 'PT403';
-  end if;
-
-  clean := btrim(regexp_replace(coalesce(p_body, ''), '[[:cntrl:]]', ' ', 'g'));
-  clean := regexp_replace(clean, '\s{2,}', ' ', 'g');
-  if char_length(clean) < 1 or char_length(clean) > 500 then
-    raise exception 'invalid_body' using errcode = 'PT400';
-  end if;
-
-  if not public.check_rate_limit('chat10:' || uid::text || ':' || b.id::text, 5, 10)
-     or not public.check_rate_limit('chat60:' || uid::text || ':' || b.id::text, 20, 60) then
-    raise exception 'rate_limited' using errcode = 'PT429';
-  end if;
-
-  insert into public.beacon_messages (beacon_id, sender_id, sender_kind, sender_name, body)
-  values (b.id, uid, kind, prof.display_name, clean)
-  returning * into m;
-
-  return jsonb_build_object('id', m.id, 'created_at', m.created_at,
-                            'sender_kind', m.sender_kind, 'sender_name', m.sender_name,
-                            'body', m.body, 'is_mine', true);
-end
-$$;
-
 -- Beacon owner deletes any message; a member can delete their own.
 create or replace function public.delete_chat_message(p_message_id uuid)
 returns void
@@ -1220,11 +1104,9 @@ $$;
 
 
 -- Only authenticated account sessions can post, moderate, or report chat.
-revoke all on function public.post_chat_message(text, text) from public, anon, authenticated;
 revoke all on function public.delete_chat_message(uuid) from public, anon, authenticated;
 revoke all on function public.mute_chat_user(uuid, boolean) from public, anon, authenticated;
 revoke all on function public.report_chat_message(uuid, text) from public, anon, authenticated;
-grant execute on function public.post_chat_message(text, text) to authenticated;
 grant execute on function public.delete_chat_message(uuid) to authenticated;
 grant execute on function public.mute_chat_user(uuid, boolean) to authenticated;
 grant execute on function public.report_chat_message(uuid, text) to authenticated;
@@ -1302,8 +1184,6 @@ grant execute on function public.anonymize_user_messages(uuid) to service_role;
 alter table public.beacon_messages add column client_message_id uuid;
 create unique index beacon_messages_client_message_key
   on public.beacon_messages (beacon_id, sender_id, client_message_id);
-
-drop function public.post_chat_message(text, text);
 
 create function public.post_chat_message(
   p_slug text,
@@ -1513,7 +1393,6 @@ grant execute on function public.create_beacon(uuid, text, text, text, text, tex
 alter table public.beacons
   add column if not exists gallery_enabled boolean not null default true;
 
-drop trigger if exists beacons_broadcast_state on public.beacons;
 create or replace function public.broadcast_beacon_state()
 returns trigger
 language plpgsql
@@ -1871,9 +1750,6 @@ notify pgrst, 'reload schema';
 
 alter table public.profiles
   add column deletion_requested_at timestamptz;
-
-drop policy if exists "beacon-media: owner can upload" on storage.objects;
-drop function if exists public.can_upload_beacon_media(text);
 
 create function public.can_upload_beacon_media(p_beacon_folder text, p_object_path text)
 returns boolean
