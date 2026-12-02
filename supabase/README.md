@@ -13,7 +13,7 @@ Broadcasters no longer need a per-beacon "publish token": every write is authori
 ```
 YouPlot-Web/
 └─ supabase/
-   ├─ migrations/        0001 … 0018 (apply in order)
+   ├─ migrations/        0001_initial_schema.sql (fresh database baseline)
    ├─ functions/         9 Edge Functions + _shared helpers
    ├─ snippets/          schedule_purge.sql (run once, by hand)
    ├─ tests/             RLS, backend contract, Realtime load, retention, and media commit probes
@@ -24,7 +24,7 @@ YouPlot-Web/
 ## What was and was not verified
 
 - **Type-checked here:** all 14 TypeScript files compile under `tsc --strict` against loose stubs (`tsc --noEmit --strict -p supabase/typecheck/tsconfig.json`). The stubs make the Supabase client `any`, so this catches mistakes in our code, **not** mismatches with the real `supabase-js` types. Run `deno check supabase/functions/*/index.ts` on a machine with Deno.
-- **Not run here:** the SQL migrations, the RLS probe, Edge Functions against a live project, or Deno's type checker. No Supabase CLI, Deno, or PostgreSQL client is installed in this environment. Review on a throwaway project, apply migrations one at a time, and run `supabase/tests/rls_probe.sql` before linking production.
+- **Not run here:** the SQL baseline, the RLS probe, Edge Functions against a live project, or Deno's type checker. No Supabase CLI, Deno, or PostgreSQL client is installed in this environment. Review on a throwaway project, apply the baseline to a clean database, and run `supabase/tests/rls_probe.sql` before linking production.
 - **Re-check against current docs:** `realtime.send(...)` / `realtime.topic()` signatures, the `auth.jwt() ->> 'is_anonymous'` claim, `config.toml` key names for your CLI version, and `vault` / `pg_cron` / `pg_net` usage.
 
 ## 1. Set up
@@ -32,7 +32,7 @@ YouPlot-Web/
 ```bash
 # Run commands from the YouPlot-Web repository root.
 supabase link --project-ref <PROJECT_REF>
-supabase db push                                   # applies 0001 … 0018
+supabase db push                                   # applies the baseline to a clean database
 cp supabase/.env.example supabase/.env && edit supabase/.env
 supabase secrets set --env-file supabase/.env
 supabase functions deploy                          # deploys all functions
@@ -52,28 +52,11 @@ Local development from the repository root: `supabase start`, then `supabase db 
 8. **Realtime → Settings:** turn **off** "Allow public access" so only private channels work (our RLS policy on `realtime.messages` then governs everything).
 9. **Run once:** `supabase/snippets/schedule_purge.sql` (after setting `CRON_SECRET`).
 
-## 2. Migrations
+## 2. Migration baseline
 
-| File | Contents |
-|---|---|
-| `0001_helpers.sql` | pgcrypto, `set_updated_at`, `is_anonymous_user`, `new_slug` (128-bit URL-safe) |
-| `0002_rate_limits.sql` | Fixed-window limiter `check_rate_limit`, daily purge function |
-| `0003_profiles.sql` | `profiles` + auto-create trigger on `auth.users`, `set_display_name()` |
-| `0004_plans_entitlements.sql` | `plans` (free/pro placeholders), `entitlements`, `current_plan`, `my_plan()` |
-| `0005_beacons.sql` | `beacons`, owner RLS, state-broadcast trigger, slug auto-rotation when made private, `create_beacon` (idempotent, plan-limited), `rotate_beacon_slug` |
-| `0006_points.sql` | `beacon_points`, `ingest_points`, point-broadcast trigger |
-| `0007_chat.sql` | `beacon_messages`, `beacon_muted_users`, `beacon_message_reports`, chat/delete broadcast triggers |
-| `0008_media.sql` | `beacon_media`, private bucket `beacon-media`, owner-only storage policies, media broadcast triggers |
-| `0009_realtime_policies.sql` | `viewable_beacon`, `can_view_beacon`, receive-only policy on `realtime.messages` |
-| `0010_rpc_reads.sql` | Public snapshot, point backfill, chat history, and media path reads |
-| `0011_rpc_chat.sql` | Account-authorized chat posting, deletion, mute, and report RPCs |
-| `0012_maintenance.sql` | `end_stale_beacons`, `expired_beacon_ids`, `anonymize_user_messages` |
-| `0013_chat_idempotency.sql` | Stable client message IDs so queued browser chat retries cannot create duplicate rows |
-| `0014_serialize_create_beacon.sql` | Serializes same-owner beacon creation so retries resume consistently and active-beacon plan caps cannot race |
-| `0015_gallery_visibility.sql` | Adds owner-controlled gallery visibility to snapshots and state broadcasts; hides viewer media metadata, signed paths, and media events when disabled |
-| `0016_default_stale_retention.sql` | Applies the seven-day replay default, capped by plan, when stale or expired active beacons transition to ended |
-| `0017_serialize_media_commit.sql` | Serializes media commits per beacon so idempotency, plan-cap checks, and metadata inserts are atomic |
-| `0018_serialize_media_cleanup.sql` | Serializes Storage uploads per beacon, enforces the plan's original-photo cap, restricts object paths, then blocks uploads before beacon and account media cleanup |
+`0001_initial_schema.sql` creates the complete backend schema: extensions and helpers; profiles and plans; beacons, points, chat, media, storage and Realtime policies; read and write RPCs; maintenance; gallery visibility; replay retention; and serialized media operations.
+
+It is intended for a clean local, staging, or production database. Do not apply it to a project that has already applied the former numbered migrations; preserve that project's migration history or recreate the database before using this baseline.
 
 Design rules the SQL follows:
 
@@ -207,7 +190,7 @@ Run supabase/tests/retention_probe.sql in a disposable local or staging database
 
 ## 10. Media commit probe
 
-Run `supabase/tests/media_commit_probe.sql` on a disposable local or staging database as the database owner after applying migrations through `0017`. It temporarily sets the sample owner's current plan cap to one, creates a beacon, checks first-commit and retry idempotency, and confirms a second media row is rejected. The entire transaction rolls back, including the plan change and beacon/media rows. This checks sequential behavior; the database row lock is what serializes concurrent commits.
+Run `supabase/tests/media_commit_probe.sql` on a disposable local or staging database as the database owner after applying the baseline. It temporarily sets the sample owner's current plan cap to one, creates a beacon, checks first-commit and retry idempotency, and confirms a second media row is rejected. The entire transaction rolls back, including the plan change and beacon/media rows. This checks sequential behavior; the database row lock is what serializes concurrent commits.
 
 
 ## 11. Concurrent media cap probe
