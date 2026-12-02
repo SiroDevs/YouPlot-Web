@@ -1,4 +1,4 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Session, SupabaseClient } from "@supabase/supabase-js";
 import { createSupabaseBrowserClient } from "@/infrastructure/supabase/browser";
 import { clearBeaconLocalData } from "@/infrastructure/repos/BeaconLocalData";
 
@@ -6,26 +6,19 @@ import { clearBeaconLocalData } from "@/infrastructure/repos/BeaconLocalData";
 export class BeaconAccountRepo {
   private readonly client: SupabaseClient = createSupabaseBrowserClient();
 
-  async sendEmailCode(email: string, displayName: string): Promise<void> {
-    const { data, error: sessionError } = await this.client.auth.getSession();
-    if (sessionError) throw sessionError;
-    if (data.session?.user.is_anonymous) {
-      const { error } = await this.client.auth.signOut({ scope: "local" });
-      if (error) throw error;
-    }
-    const { error } = await this.client.auth.signInWithOtp({
-      email: email.trim(),
-      options: { shouldCreateUser: true, data: { display_name: displayName.trim() } }
-    });
-    if (error) throw error;
+  async sendEmailCode(email: string): Promise<void> {
+    await this.postAuth("/api/auth/request-code", { email: email.trim() });
   }
 
-  async verifyEmailCode(email: string, code: string, displayName: string): Promise<void> {
-    const { error } = await this.client.auth.verifyOtp({
-      email: email.trim(), token: code.trim(), type: "email"
+  async verifyEmailCode(email: string, code: string): Promise<void> {
+    const session = await this.postAuth<Session>("/api/auth/verify-code", {
+      email: email.trim(), code: code.trim(),
+    });
+    const { error } = await this.client.auth.setSession({
+      access_token: session.access_token,
+      refresh_token: session.refresh_token,
     });
     if (error) throw error;
-    await this.setDisplayName(displayName);
   }
 
   async setDisplayName(displayName: string): Promise<void> {
@@ -63,5 +56,15 @@ export class BeaconAccountRepo {
     } finally {
       await clearBeaconLocalData();
     }
+  }
+
+  private async postAuth<T = undefined>(path: string, body: Record<string, string>): Promise<T> {
+    const response = await fetch(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) throw new Error((await response.json().catch(() => null))?.code ?? "auth_unavailable");
+    return response.json() as Promise<T>;
   }
 }

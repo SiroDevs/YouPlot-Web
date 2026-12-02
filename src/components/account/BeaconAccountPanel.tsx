@@ -19,11 +19,11 @@ export function BeaconAccountPanel({ purpose }: Readonly<{ purpose: AccountPurpo
   const [failed, setFailed] = useState(false);
   async function sendCode(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!email.trim() || displayName.trim().length < 2 || busy) return;
+    if (!email.trim() || busy) return;
     setBusy(true);
     setFailed(false);
     try {
-      await new BeaconAccountRepo().sendEmailCode(email, displayName);
+      await new BeaconAccountRepo().sendEmailCode(email);
       setCodeSent(true);
     } catch {
       setFailed(true);
@@ -38,7 +38,7 @@ export function BeaconAccountPanel({ purpose }: Readonly<{ purpose: AccountPurpo
     setBusy(true);
     setFailed(false);
     try {
-      await new BeaconAccountRepo().verifyEmailCode(email, code, displayName);
+      await new BeaconAccountRepo().verifyEmailCode(email, code);
       await account.refreshProfile();
     } catch {
       setFailed(true);
@@ -117,10 +117,10 @@ export function BeaconAccountPanel({ purpose }: Readonly<{ purpose: AccountPurpo
   return <section className="beacon-account" aria-labelledby="beacon-account-title">
     <h3 id="beacon-account-title">{purpose === "chat" ? copy.chatTitle : purpose === "manage" ? copy.manageTitle : copy.broadcastTitle}</h3>
     <p>{purpose === "chat" ? copy.chatDescription : purpose === "manage" ? copy.manageDescription : copy.broadcastDescription}</p>
-    {!codeSent ? <form onSubmit={sendCode}>
-      <label>{copy.displayName}<input value={displayName} minLength={2} maxLength={32} required onChange={(event) => setDisplayName(event.target.value)} /></label>
+    {busy ? <AccountAuthSkeleton /> : !codeSent ? <form onSubmit={sendCode}>
+      <p>{copy.emailCodeDescription}</p>
       <label>{copy.email}<input type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} /></label>
-      <button type="submit" disabled={busy || displayName.trim().length < 2}>{busy ? copy.sending : copy.sendCode}</button>
+      <button type="submit" disabled={busy || !email.trim()}>{busy ? copy.sending : copy.sendCode}</button>
     </form> : <form onSubmit={verifyCode}>
       <p>{copy.codeSent.replace("{email}", email.trim())}</p>
       <label>{copy.code}<input inputMode="numeric" autoComplete="one-time-code" maxLength={12} required value={code} onChange={(event) => setCode(event.target.value)} /></label>
@@ -129,4 +129,13 @@ export function BeaconAccountPanel({ purpose }: Readonly<{ purpose: AccountPurpo
     <button type="button" disabled={busy} onClick={() => void signInWithGoogle()}>{copy.google}</button>
     {failed && <p className="beacon-account-error" role="alert">{copy.unavailable}</p>}
   </section>;
+}
+
+// Mirrors the email-code form while a passwordless-auth request is in flight.
+function AccountAuthSkeleton() {
+  return <div className="beacon-account-auth-skeleton" aria-hidden="true">
+    <div className="beacon-account-skeleton-line beacon-skeleton" />
+    <div className="beacon-account-skeleton-input beacon-skeleton" />
+    <div className="beacon-account-skeleton-button beacon-skeleton" />
+  </div>;
 }

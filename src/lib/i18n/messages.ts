@@ -53,6 +53,7 @@ export const messages = {
       manageDescription: "Sign in to remove your account and the beacon data it owns.",
       displayName: "Display name",
       email: "Email address",
+      emailCodeDescription: "We’ll email you a six-digit sign-in code.",
       code: "Email code",
       sendCode: "Send email code",
       sending: "Sending code…",

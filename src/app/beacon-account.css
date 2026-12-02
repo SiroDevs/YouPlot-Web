@@ -15,5 +15,9 @@
 .beacon-account-error { color: #8a3b32 !important; }
 .beacon-account-skeleton { width: 100%; height: 180px; }
 .beacon-account-profile-skeleton { width: min(100%, 220px); height: 18px; }
+.beacon-account-auth-skeleton { display: grid; gap: 10px; }
+.beacon-account-skeleton-line { width: min(100%, 280px); height: 16px; }
+.beacon-account-skeleton-input { width: 100%; height: 38px; }
+.beacon-account-skeleton-button { width: 132px; height: 36px; }
 .beacon-account .beacon-account-delete { color: #8a3b32; }
 .beacon-account-page { max-width: 680px; }
