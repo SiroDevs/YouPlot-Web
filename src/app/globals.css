@@ -2,6 +2,7 @@
 @import "./beacon-gallery.css";
 @import "./beacon-broadcaster.css";
 @import "./beacon-account.css";
+@import "./home.css";
 
 :root {
   color-scheme: light;

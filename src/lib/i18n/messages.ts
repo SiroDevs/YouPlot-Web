@@ -7,10 +7,42 @@ export const messages = {
     },
     home: {
       brand: "YouPlot",
-      title: "YouPlot Live Beacon",
-      description: "A private, link-based view for following a YouPlot activity.",
-      status: "The live viewer is being prepared.",
-      broadcasterLink: "Start a web broadcast"
+      homeLabel: "YouPlot home",
+      navigationLabel: "Primary navigation",
+      navigationHowItWorks: "How it works",
+      navigationAction: "Share live",
+      eyebrow: "A better way to move through the world",
+      titleLead: "Make the plan.",
+      titleEmphasis: "Live the route.",
+      description: "YouPlot brings routes, plans, and live sharing into one calm place—so every mile is easier to see, shape, and share.",
+      broadcasterLink: "Start a web broadcast",
+      learnMore: "See how it works",
+      platformNote: "Built around the YouPlot Android app. A web broadcast is ready when you need one.",
+      heroImageLabel: "YouPlot route overview",
+      heroImageAlt: "The YouPlot Android app showing a route across Nairobi and its elevation profile.",
+      routeStart: "Plan",
+      routeEnd: "Move",
+      routeCaption: "Your route, at a glance",
+      systemEyebrow: "One clear system",
+      systemTitle: "The route is the centre of everything.",
+      systemDescription: "From the first waypoint to the final update, YouPlot keeps the details together and easy to act on.",
+      principles: [
+        { number: "01", title: "Plot with purpose", description: "Compare routes, understand elevation, and choose the way that feels right." },
+        { number: "02", title: "Plan the effort", description: "Turn a route into a practical plan with pace, distance, and days in view." },
+        { number: "03", title: "Share the moment", description: "Let selected people follow your activity through a private live link." }
+      ],
+      productEyebrow: "Made for the real route",
+      productTitle: "A focused toolkit, from first idea to finish.",
+      screens: {
+        compare: { title: "Compare your options", description: "See distance and elevation side by side before you commit.", alt: "The YouPlot Android app comparing two possible routes." },
+        plan: { title: "Build a workable plan", description: "Set the pace and timing that turn ambition into a day-by-day plan.", alt: "The YouPlot Android app setting up a new activity plan." },
+        activity: { title: "Keep moving forward", description: "Your plans and routes stay organised for the next time you head out.", alt: "The YouPlot Android app dashboard with routes and plans." }
+      },
+      closingTitle: "Ready when the route is.",
+      closingDescription: "Open a live broadcast from this browser, or take the full planning experience with you on Android.",
+      closingAction: "Start sharing",
+      footer: "YouPlot",
+      footerTagline: "Plan with clarity. Move with confidence."
     },
     account: {
       chatTitle: "Create an account to chat",
