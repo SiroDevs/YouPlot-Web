@@ -99,7 +99,7 @@ Why some operations are RPCs, not functions: chat posting, moderation, display n
 ### Photo upload sequence (Android and web owner panel)
 
 1. Pick `media_id = UUID`. Resize on device (about 1600 px long edge; thumbnail 400 px). Strip EXIF.
-2. Upload with the user's own token: `POST {SUPABASE_URL}/storage/v1/object/beacon-media/<beacon_id>/<media_id>.jpg` (`Content-Type: image/jpeg`, `Authorization: Bearer <token>`). Optional thumbnail to `<media_id>_t.jpg`, after its original exists. Storage RLS validates the flat UUID path, locks the beacon row, and caps original objects at the owner's plan limit. Immediate stop and account deletion wait for in-flight uploads before removing the folder.
+2. Upload with the user's own token: `POST {NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/beacon-media/<beacon_id>/<media_id>.jpg` (`Content-Type: image/jpeg`, `Authorization: Bearer <token>`). Optional thumbnail to `<media_id>_t.jpg`, after its original exists. Storage RLS validates the flat UUID path, locks the beacon row, and caps original objects at the owner's plan limit. Immediate stop and account deletion wait for in-flight uploads before removing the folder.
 3. Call `beacon-media-commit`. It checks the file, then a service-only SQL function locks the beacon row and checks the plan cap against active metadata before inserting in one transaction. Realtime then announces each inserted row. Both the Storage object count and committed metadata are capped so abandoned uploads cannot accumulate without limit.
 
 ## 4. Client flows

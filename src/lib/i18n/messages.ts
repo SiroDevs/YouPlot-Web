@@ -46,7 +46,7 @@ export const messages = {
     },
     account: {
       chatTitle: "Create an account to chat",
-      chatDescription: "Viewing stays open. Sign in with an email code or Google to join the conversation.",
+      chatDescription: "Viewing stays open. Sign in with an email code to join the conversation.",
       broadcastTitle: "Sign in to broadcast",
       broadcastDescription: "Your account keeps control of this beacon and lets you resume it later.",
       manageTitle: "Manage your YouPlot account",
@@ -60,7 +60,6 @@ export const messages = {
       codeSent: "Enter the code sent to {email}.",
       verifyCode: "Verify and continue",
       verifying: "Verifying…",
-      google: "Continue with Google",
       signedIn: "Signed in as {email}",
       signOut: "Sign out",
       saveName: "Save display name",

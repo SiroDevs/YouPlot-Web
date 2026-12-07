@@ -1,8 +1,8 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { HttpError } from "./http.ts";
 
-const URL_ = Deno.env.get("SUPABASE_URL")!;
-const ANON = Deno.env.get("SUPABASE_ANON_KEY")!;
+const URL_ = Deno.env.get("NEXT_PUBLIC_SUPABASE_URL")!;
+const PUBLISHABLE = Deno.env.get("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY")!;
 const SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 
 // Service-role client: bypasses RLS. Never expose to callers; only use after you have authenticated
@@ -14,30 +14,73 @@ export const admin = createClient(URL_, SERVICE, {
 // Client that acts as the caller (or as "anon" when no user token is sent), so RLS and the
 // RPCs' auth.uid() see the real caller.
 export function callerClient(req: Request) {
-  const auth = req.headers.get("authorization") ?? `Bearer ${ANON}`;
-  return createClient(URL_, ANON, {
+  const auth = req.headers.get("authorization") ?? `Bearer ${PUBLISHABLE}`;
+  return createClient(URL_, PUBLISHABLE, {
     auth: { persistSession: false, autoRefreshToken: false },
     global: { headers: { Authorization: auth } },
   });
 }
 
-export type AuthedUser = { id: string; email?: string; isAnonymous: boolean };
+export type AuthedUser = { id: string };
 
-// Functions are deployed with verify_jwt = false (see config.snippet.toml) and verify the token here,
-// by asking the Auth server. This works regardless of the project's JWT signing-key setup.
-export async function requireUser(req: Request, opts: { allowAnonymous?: boolean } = {}): Promise<AuthedUser> {
+// Verifies one Gmail-code account token without delegating to Supabase Auth.
+export async function requireUser(req: Request): Promise<AuthedUser> {
   const header = req.headers.get("authorization") ?? "";
-  const m = /^Bearer\s+(.+)$/i.exec(header);
-  if (!m) throw new HttpError(401, "unauthorized");
+  const token = /^Bearer\s+(.+)$/i.exec(header)?.[1];
+  if (!token) throw new HttpError(401, "unauthorized");
+  return { id: await verifyAccountToken(token) };
+}
 
-  const { data, error } = await admin.auth.getUser(m[1]);
-  if (error || !data?.user) throw new HttpError(401, "unauthorized");
+async function verifyAccountToken(token: string): Promise<string> {
+  const [encodedHeader, encodedPayload, encodedSignature, ...rest] = token.split(".");
+  if (!encodedHeader || !encodedPayload || !encodedSignature || rest.length > 0) {
+    throw new HttpError(401, "unauthorized");
+  }
+  const header = parseTokenPart(encodedHeader);
+  const payload = parseTokenPart(encodedPayload);
+  if (header?.alg !== "HS256" || header.typ !== "JWT" || !payload ||
+    payload.iss !== "youplot-web" || payload.aud !== "youplot-app" ||
+    payload.role !== "authenticated" || payload.is_anonymous === true ||
+    typeof payload.sub !== "string" || !isUuid(payload.sub) ||
+    typeof payload.exp !== "number" || payload.exp <= Math.floor(Date.now() / 1000)) {
+    throw new HttpError(401, "unauthorized");
+  }
+  const secret = Deno.env.get("AUTH_JWT_SECRET");
+  if (!secret) throw new HttpError(500, "auth_unavailable");
+  const signingKey = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["verify"],
+  );
+  const valid = await crypto.subtle.verify(
+    "HMAC",
+    signingKey,
+    fromBase64Url(encodedSignature),
+    new TextEncoder().encode(`${encodedHeader}.${encodedPayload}`),
+  );
+  if (!valid) throw new HttpError(401, "unauthorized");
+  return payload.sub;
+}
 
-  // deno-lint-ignore no-explicit-any
-  const u = data.user as any;
-  const isAnonymous = u.is_anonymous === true;
-  if (isAnonymous && !opts.allowAnonymous) throw new HttpError(403, "account_required");
-  return { id: u.id as string, email: u.email as string | undefined, isAnonymous };
+function parseTokenPart(value: string): Record<string, unknown> | null {
+  try {
+    const parsed: unknown = JSON.parse(new TextDecoder().decode(fromBase64Url(value)));
+    return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
+      ? parsed as Record<string, unknown> : null;
+  } catch {
+    return null;
+  }
+}
+
+function fromBase64Url(value: string): Uint8Array {
+  const padded = value.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(value.length / 4) * 4, "=");
+  return Uint8Array.from(atob(padded), (char) => char.charCodeAt(0));
+}
+
+function isUuid(value: string): boolean {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 }
 
 // Returns false (and the caller should answer 429) when the limit is exceeded.

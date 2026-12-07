@@ -1,59 +1,50 @@
-import type { Session, SupabaseClient } from "@supabase/supabase-js";
-import { createSupabaseBrowserClient } from "@/infrastructure/supabase/browser";
+import type { AccountSessionResponse, AccountUser } from "@/infrastructure/account/session";
+import { clearAccountSession, readAccountSession, requireAccountAccessToken, saveAccountSession } from "@/infrastructure/account/session";
 import { clearBeaconLocalData } from "@/infrastructure/repos/BeaconLocalData";
 
-// Owns email-code, Google OAuth, profile-name, and sign-out operations.
+// Owns custom email-code, profile-name, and sign-out operations.
 export class BeaconAccountRepo {
-  private readonly client: SupabaseClient = createSupabaseBrowserClient();
-
   async sendEmailCode(email: string): Promise<void> {
     await this.postAuth("/api/auth/request-code", { email: email.trim() });
   }
 
-  async verifyEmailCode(email: string, code: string): Promise<void> {
-    const session = await this.postAuth<Session>("/api/auth/verify-code", {
+  async verifyEmailCode(email: string, code: string): Promise<AccountUser> {
+    const session = await this.postAuth<AccountSessionResponse>("/api/auth/verify-code", {
       email: email.trim(), code: code.trim(),
     });
-    const { error } = await this.client.auth.setSession({
-      access_token: session.access_token,
-      refresh_token: session.refresh_token,
+    saveAccountSession(session);
+    return session.user;
+  }
+
+  async setDisplayName(displayName: string): Promise<AccountUser> {
+    const payload = await this.authorizedRequest<{ user: AccountUser }>("/api/auth/profile", {
+      method: "PATCH",
+      body: JSON.stringify({ displayName: displayName.trim() }),
     });
-    if (error) throw error;
+    this.saveUpdatedUser(payload.user);
+    return payload.user;
   }
 
-  async setDisplayName(displayName: string): Promise<void> {
-    const { error } = await this.client.rpc("set_display_name", { p_name: displayName.trim() });
-    if (error) throw error;
-  }
-
-  async getDisplayName(): Promise<{ name: string; nameSet: boolean }> {
-    const { data, error } = await this.client.from("profiles").select("display_name,name_set").maybeSingle();
-    if (error || !data) throw error ?? new Error("profile_unavailable");
-    return { name: typeof data.display_name === "string" ? data.display_name : "", nameSet: data.name_set === true };
-  }
-
-  async signInWithGoogle(): Promise<void> {
-    const next = `${window.location.pathname}${window.location.search}`;
-    const callback = new URL("/auth/callback", window.location.origin);
-    callback.searchParams.set("next", next);
-    const { error } = await this.client.auth.signInWithOAuth({
-      provider: "google", options: { redirectTo: callback.toString() }
-    });
-    if (error) throw error;
+  async getProfile(): Promise<AccountUser> {
+    const payload = await this.authorizedRequest<{ user: AccountUser }>("/api/auth/me");
+    this.saveUpdatedUser(payload.user);
+    return payload.user;
   }
 
   async signOut(): Promise<void> {
-    const { error } = await this.client.auth.signOut();
-    if (error) throw error;
+    const refreshToken = readAccountSession()?.refreshToken;
+    try {
+      if (refreshToken) await this.postAuth("/api/auth/logout", { refreshToken });
+    } finally {
+      clearAccountSession();
+    }
   }
 
   async deleteAccount(): Promise<void> {
-    const { error } = await this.client.functions.invoke("account-delete", { body: { confirm: "DELETE" } });
-    if (error) throw error;
     try {
-      const { error: signOutError } = await this.client.auth.signOut({ scope: "local" });
-      if (signOutError) throw signOutError;
+      await this.authorizedRequest("/api/auth/account", { method: "DELETE" });
     } finally {
+      clearAccountSession();
       await clearBeaconLocalData();
     }
   }
@@ -67,4 +58,25 @@ export class BeaconAccountRepo {
     if (!response.ok) throw new Error((await response.json().catch(() => null))?.code ?? "auth_unavailable");
     return response.json() as Promise<T>;
   }
+
+  private async authorizedRequest<T = undefined>(path: string, init: RequestInit = {}): Promise<T> {
+    const response = await fetch(path, {
+      ...init,
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${await requireAccountAccessToken()}`, ...init.headers },
+    });
+    const payload: unknown = await response.json().catch(() => null);
+    if (!response.ok || !payload) {
+      throw new Error(isRecord(payload) && typeof payload.code === "string" ? payload.code : "auth_unavailable");
+    }
+    return payload as T;
+  }
+
+  private saveUpdatedUser(user: AccountUser): void {
+    const session = readAccountSession();
+    if (session) saveAccountSession({ ...session, user });
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

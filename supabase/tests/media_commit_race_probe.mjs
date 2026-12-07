@@ -2,8 +2,8 @@ import { randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 
 if (process.env.SUPABASE_STAGING !== "true") throw new Error("Set SUPABASE_STAGING=true to run this staging-only probe.");
-const supabaseUrl = requiredEnv("SUPABASE_URL");
-const anonKey = requiredEnv("SUPABASE_ANON_KEY");
+const supabaseUrl = requiredEnv("NEXT_PUBLIC_SUPABASE_URL");
+const anonKey = requiredEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY");
 const ownerToken = requiredEnv("SUPABASE_OWNER_ACCESS_TOKEN");
 const owner = createClient(supabaseUrl, anonKey, { accessToken: async () => ownerToken });
 const serviceRoleKey = requiredEnv("SUPABASE_SERVICE_ROLE_KEY");

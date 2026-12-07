@@ -1,13 +1,13 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
-import type { Session } from "@supabase/supabase-js";
-import { createSupabaseBrowserClient } from "@/infrastructure/supabase/browser";
 import { BeaconAccountRepo } from "@/infrastructure/repos/BeaconAccountRepo";
+import type { AccountUser, StoredAccountSession } from "@/infrastructure/account/session";
+import { onAccountSessionChanged, readAccountSession } from "@/infrastructure/account/session";
 
 type BeaconAccountValue = {
-  session: Session | null;
-  user: Session["user"] | null;
+  session: StoredAccountSession | null;
+  user: AccountUser | null;
   loading: boolean;
   profileLoading: boolean;
   profile: { name: string; nameSet: boolean } | null;
@@ -19,30 +19,31 @@ type BeaconAccountValue = {
 
 const BeaconAccountContext = createContext<BeaconAccountValue | null>(null);
 
-// Shares one refreshed auth and profile state across the viewer and broadcaster.
+// Shares one custom account and profile state across the viewer and broadcaster.
 export function BeaconAccountProvider({ children }: Readonly<{ children: React.ReactNode }>) {
-  const [session, setSession] = useState<Session | null>(null);
+  const [session, setSession] = useState<StoredAccountSession | null>(null);
   const [loading, setLoading] = useState(true);
   const [profileLoading, setProfileLoading] = useState(false);
   const [profile, setProfile] = useState<BeaconAccountValue["profile"]>(null);
-  const signedIn = Boolean(session?.user && !session.user.is_anonymous);
+  const signedIn = session !== null;
 
   useEffect(() => {
-    const client = createSupabaseBrowserClient();
-    const { data: { subscription } } = client.auth.onAuthStateChange((_event, nextSession) => {
-      setSession(nextSession);
+    function updateSession() {
+      setSession(readAccountSession());
       setLoading(false);
-    });
+    }
     function clearDeletedAccount() {
       setSession(null);
       setProfile(null);
       setProfileLoading(false);
       setLoading(false);
     }
+    updateSession();
     window.addEventListener("youplot-account-deleted", clearDeletedAccount);
+    const unsubscribe = onAccountSessionChanged(updateSession);
     return () => {
-      subscription.unsubscribe();
       window.removeEventListener("youplot-account-deleted", clearDeletedAccount);
+      unsubscribe();
     };
   }, []);
 
@@ -50,7 +51,8 @@ export function BeaconAccountProvider({ children }: Readonly<{ children: React.R
     if (!signedIn) { setProfile(null); return; }
     setProfileLoading(true);
     try {
-      setProfile(await new BeaconAccountRepo().getDisplayName());
+      const user = await new BeaconAccountRepo().getProfile();
+      setProfile({ name: user.displayName, nameSet: user.nameSet });
     } catch {
       setProfile({ name: "", nameSet: false });
     } finally {
@@ -58,7 +60,7 @@ export function BeaconAccountProvider({ children }: Readonly<{ children: React.R
     }
   }, [signedIn]);
 
-  useEffect(() => { void refreshProfile(); }, [refreshProfile, session?.user.id]);
+  useEffect(() => { void refreshProfile(); }, [refreshProfile, session?.user.userId]);
 
   const value: BeaconAccountValue = {
     session,
@@ -69,12 +71,12 @@ export function BeaconAccountProvider({ children }: Readonly<{ children: React.R
     isAccountSignedIn: signedIn,
     isNameSet: profile?.nameSet === true,
     email: session?.user.email ?? null,
-    refreshProfile
+    refreshProfile,
   };
   return <BeaconAccountContext.Provider value={value}>{children}</BeaconAccountContext.Provider>;
 }
 
-// Reads the shared account session and profile state.
+// Reads the shared custom account and profile state.
 export function useBeaconAccount(): BeaconAccountValue {
   const account = useContext(BeaconAccountContext);
   if (!account) throw new Error("BeaconAccountProvider is missing.");

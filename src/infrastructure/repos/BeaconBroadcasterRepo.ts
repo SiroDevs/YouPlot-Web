@@ -1,13 +1,11 @@
 import type { BeaconBrowserPoint, BeaconOwnerCredentials } from "@/application/dtos/BeaconBroadcasterDto";
 import { isBeaconSlug, parseBeaconOwnerCredentials } from "@/application/dtos/BeaconBroadcasterDto";
-import { createSupabaseBrowserClient } from "@/infrastructure/supabase/browser";
+import { createAccountSupabaseBrowserClient } from "@/infrastructure/supabase/browser";
 
 export type BeaconRetentionHours = 0 | 1 | 24 | 168;
 
 // Creates, uploads, and ends beacons through the signed-in Revision 2 APIs.
 export class BeaconBroadcasterRepo {
-  private readonly client = createSupabaseBrowserClient();
-
   async create(alias: string, clientRef: string): Promise<BeaconOwnerCredentials> {
     const payload = await this.invoke("beacon-create", {
       client_ref: clientRef,
@@ -37,7 +35,8 @@ export class BeaconBroadcasterRepo {
 
   // Rotates the public slug with the authenticated SQL RPC.
   async resetLink(beaconId: string): Promise<{ slug: string; shareUrl: string }> {
-    const { data, error } = await this.client.rpc("rotate_beacon_slug", { p_beacon: beaconId });
+    const { data, error } = await (await createAccountSupabaseBrowserClient())
+      .rpc("rotate_beacon_slug", { p_beacon: beaconId });
     if (error || !isRecord(data) || !isBeaconSlug(data.slug)) {
       throw new BeaconBroadcasterError(error?.message ?? "invalid_response", null);
     }
@@ -49,7 +48,7 @@ export class BeaconBroadcasterRepo {
   }
 
   private async invoke(functionName: string, body: Record<string, unknown>): Promise<unknown> {
-    const { data, error } = await this.client.functions.invoke(functionName, { body });
+    const { data, error } = await (await createAccountSupabaseBrowserClient()).functions.invoke(functionName, { body });
     if (!error) return data;
     const context = isRecord(error) ? error.context : null;
     const response = context instanceof Response ? context : null;

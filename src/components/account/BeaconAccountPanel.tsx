@@ -47,17 +47,6 @@ export function BeaconAccountPanel({ purpose }: Readonly<{ purpose: AccountPurpo
     }
   }
 
-  async function signInWithGoogle() {
-    setBusy(true);
-    setFailed(false);
-    try {
-      await new BeaconAccountRepo().signInWithGoogle();
-    } catch {
-      setFailed(true);
-      setBusy(false);
-    }
-  }
-
   async function saveName(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (displayName.trim().length < 2 || busy) return;
@@ -126,7 +115,6 @@ export function BeaconAccountPanel({ purpose }: Readonly<{ purpose: AccountPurpo
       <label>{copy.code}<input inputMode="numeric" autoComplete="one-time-code" maxLength={12} required value={code} onChange={(event) => setCode(event.target.value)} /></label>
       <button type="submit" disabled={busy || !code.trim()}>{busy ? copy.verifying : copy.verifyCode}</button>
     </form>}
-    <button type="button" disabled={busy} onClick={() => void signInWithGoogle()}>{copy.google}</button>
     {failed && <p className="beacon-account-error" role="alert">{copy.unavailable}</p>}
   </section>;
 }

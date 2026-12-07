@@ -1,7 +1,7 @@
-import { createSupabaseServerClient } from "@/infrastructure/supabase/server";
-import { EMAIL_CODE_PATTERN, authError, readEmail, readJsonBody, verifyCodeError } from "../authApi";
+import { verifySignInCode } from "@/auth/server/accounts";
+import { EMAIL_CODE_PATTERN, accountError, authError, readEmail, readJsonBody } from "../authApi";
 
-// Exchanges one valid email code for the Supabase session used by both YouPlot clients.
+// Exchanges one valid email code for a YouPlot account session.
 export async function POST(request: Request): Promise<Response> {
   const body = await readJsonBody(request);
   const email = readEmail(body?.email);
@@ -9,9 +9,9 @@ export async function POST(request: Request): Promise<Response> {
   if (!email) return authError("invalid_email", 400);
   if (!EMAIL_CODE_PATTERN.test(code)) return authError("invalid_code", 401);
 
-  const supabase = await createSupabaseServerClient();
-  const { data, error } = await supabase.auth.verifyOtp({ email, token: code, type: "email" });
-  if (error) return verifyCodeError(error);
-  if (!data.session) return authError("auth_unavailable", 502);
-  return Response.json(data.session);
+  try {
+    return Response.json(await verifySignInCode(email, code));
+  } catch (error) {
+    return accountError(error);
+  }
 }

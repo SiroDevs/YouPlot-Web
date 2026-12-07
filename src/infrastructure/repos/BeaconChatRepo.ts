@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { BeaconChatMessage } from "@/domain/models/entities/Beacon";
 import { parseBeaconChatMessage, parseBeaconChatMessages } from "@/application/dtos/BeaconChatDto";
+import { createAccountSupabaseBrowserClient } from "@/infrastructure/supabase/browser";
 
 export class BeaconChatError extends Error {
   constructor(readonly code: string, readonly status: number | null) { super(code); }
@@ -23,7 +24,7 @@ export class BeaconChatRepo {
 
   // Posts one message with the signed-in account's profile name.
   async sendMessage(slug: string, body: string, clientMessageId: string): Promise<BeaconChatMessage> {
-    const { data, error } = await this.client.rpc("post_chat_message", {
+    const { data, error } = await (await createAccountSupabaseBrowserClient()).rpc("post_chat_message", {
       p_slug: slug, p_body: body, p_client_message_id: clientMessageId
     });
     if (error) throw rpcError(error.message);
@@ -34,13 +35,14 @@ export class BeaconChatRepo {
 
   // Deletes a message through the caller-authenticated SQL RPC.
   async deleteMessage(messageId: string): Promise<void> {
-    const { error } = await this.client.rpc("delete_chat_message", { p_message_id: messageId });
+    const { error } = await (await createAccountSupabaseBrowserClient())
+      .rpc("delete_chat_message", { p_message_id: messageId });
     if (error) throw rpcError(error.message);
   }
 
   // Mutes the sender of a message through the owner RPC.
   async muteMessage(messageId: string): Promise<void> {
-    const { error } = await this.client.rpc("mute_chat_user", {
+    const { error } = await (await createAccountSupabaseBrowserClient()).rpc("mute_chat_user", {
       p_message_id: messageId, p_muted: true
     });
     if (error) throw rpcError(error.message);

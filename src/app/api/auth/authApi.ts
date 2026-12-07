@@ -19,25 +19,25 @@ export function authError(code: string, status: number): Response {
   return Response.json({ code }, { status });
 }
 
-// Maps upstream Supabase errors to the stable public auth API contract.
-export function requestCodeError(error: unknown): Response {
-  return authError(statusOf(error) === 429 ? "rate_limited" : "auth_unavailable", statusOf(error));
+// Converts known account-service errors into the stable public API contract.
+export function accountError(error: unknown): Response {
+  if (error instanceof Error && "code" in error && "status" in error) {
+    const value = error as { code?: unknown; status?: unknown };
+    if (typeof value.code === "string" && typeof value.status === "number") {
+      return authError(value.code, value.status);
+    }
+  }
+  return authError("auth_unavailable", 502);
 }
 
-// Maps verification errors without exposing token or account details.
-export function verifyCodeError(error: unknown): Response {
-  const status = statusOf(error);
-  if (status === 429) return authError("rate_limited", status);
-  if (INVALID_CODE_STATUSES.includes(status)) return authError("invalid_code", 401);
-  return authError("auth_unavailable", status);
+// Reads and verifies the bearer access token from one custom account request.
+export async function requireAccountUserId(request: Request): Promise<string> {
+  const header = request.headers.get("authorization") ?? "";
+  const token = /^Bearer\s+(.+)$/i.exec(header)?.[1];
+  if (!token) {
+    const { AccountAuthError } = await import("@/auth/server/errors");
+    throw new AccountAuthError("unauthorized", 401);
+  }
+  const { verifyAccessToken } = await import("@/auth/server/tokens");
+  return verifyAccessToken(token);
 }
-
-// Reads a safe gateway status from an unknown upstream error.
-function statusOf(error: unknown): number {
-  const status = typeof error === "object" && error !== null && "status" in error
-    ? (error as { status?: unknown }).status
-    : undefined;
-  return typeof status === "number" && status >= 400 && status < 600 ? status : 502;
-}
-
-const INVALID_CODE_STATUSES = [400, 401, 403];
