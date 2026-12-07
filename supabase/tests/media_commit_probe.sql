@@ -15,9 +15,9 @@ declare
   media_total bigint;
   limit_rejected boolean := false;
 begin
-  select id into sample_owner from auth.users order by created_at limit 1;
+  select id into sample_owner from public.profiles order by created_at limit 1;
   if sample_owner is null then
-    raise exception 'Create a staging auth user before running this probe.';
+    raise exception 'Create a staging account (sign in once through the app) before running this probe.';
   end if;
 
   select id into sample_plan from public.current_plan(sample_owner);

@@ -11,9 +11,9 @@ declare
   expected_hours int;
   actual_expiry timestamptz;
 begin
-  select id into sample_owner from auth.users order by created_at limit 1;
+  select id into sample_owner from public.profiles order by created_at limit 1;
   if sample_owner is null then
-    raise exception 'Create a staging auth user before running this probe.';
+    raise exception 'Create a staging account (sign in once through the app) before running this probe.';
   end if;
 
   select least(168, greatest(0, owner_plan.max_retain_hours)) into expected_hours

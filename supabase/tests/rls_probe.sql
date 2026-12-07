@@ -9,9 +9,9 @@ begin;
 
 -- Fixtures (inserted as the migration owner, bypassing RLS).
 -- Two users and one beacon owned by the first.
-insert into auth.users (id, instance_id, aud, role, email, created_at, updated_at)
-values ('11111111-1111-1111-1111-111111111111', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'owner@example.test', now(), now()),
-       ('22222222-2222-2222-2222-222222222222', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'member@example.test', now(), now());
+insert into public.profiles (id)
+values ('11111111-1111-1111-1111-111111111111'),
+       ('22222222-2222-2222-2222-222222222222');
 
 update public.profiles set display_name = 'Member', name_set = true
  where id = '22222222-2222-2222-2222-222222222222';
@@ -105,6 +105,11 @@ select pg_temp.expect_denied('member cannot write entitlements',
   $q$insert into public.entitlements (user_id, plan_id) values ('22222222-2222-2222-2222-222222222222','pro')$q$);
 select pg_temp.expect_denied('member cannot rename via table',
   $q$update public.profiles set display_name = 'Admin'$q$);
+select pg_temp.expect_denied('member cannot read sign-in codes', 'select * from public.account_auth_codes');
+select pg_temp.expect_denied('member cannot read account emails', 'select * from public.account_users');
+select pg_temp.expect_denied('member cannot read refresh tokens', 'select * from public.account_refresh_tokens');
+select pg_temp.expect_denied('member cannot issue sign-in codes',
+  $q$select public.issue_account_auth_code('probe@example.test', 'hash')$q$);
 
 -- A retry with the same client ID returns the original row instead of inserting again.
 do $$

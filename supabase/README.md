@@ -1,19 +1,32 @@
 # YouPlot backend (Supabase): migrations + Edge Functions
 
-Accounts model (revision 2 of the Live Beacon plan):
+Accounts model (revision 3, email-code accounts):
 
 | Who | How they sign in | What they can do |
 |---|---|---|
-| **Broadcaster (Android)** | Signs up in the app: email + password (with email confirmation) or Google | Create/stop beacons, upload points, photos, moderate chat |
-| **Viewer (web)** | Nothing. Opening a link silently does an *anonymous* sign-in | Watch live, read chat, browse the gallery, report messages |
-| **Chat participant (web "quick account")** | Types an email, gets a 6-digit code, enters it on the same page (or Google). Picks a display name | Everything a viewer can, plus **post in chat** |
+| **Broadcaster (Android)** | Types an email in the app, receives a 6-digit code, enters it | Create/stop beacons, upload points, photos, moderate chat |
+| **Viewer (web)** | Nothing. Opening a link silently does a Supabase *anonymous* sign-in | Watch live, read chat, browse the gallery, report messages |
+| **Chat participant (web)** | Same email code on the page. Picks a display name | Everything a viewer can, plus **post in chat** |
 
-Broadcasters no longer need a per-beacon "publish token": every write is authorised by the user's Supabase session.
+YouPlot owns accounts. The Next.js app (`/api/auth/*`) emails the code through Gmail, stores only hashes in `account_auth_codes`, and issues a 15-minute HS256 access token plus a rotating 60-day refresh token (`account_refresh_tokens`). Supabase Auth is used only for anonymous viewer sessions.
+
+The access token carries `role: authenticated`, `sub: <profile id>` and `is_anonymous: false`. It is signed with `AUTH_JWT_SECRET`, which must be the Supabase project's JWT secret so PostgREST, Storage and Realtime accept it. The Edge Functions verify the same signature themselves (`_shared/clients.ts`).
+
+| Route (web app) | Purpose |
+|---|---|
+| `POST /api/auth/request-code` | `{email}`: sends a code (60 s resend gap, 5 per hour per email) |
+| `POST /api/auth/verify-code` | `{email, code}`: returns `{accessToken, refreshToken, expiresIn, user}`; creates the account on first use |
+| `POST /api/auth/refresh` | `{refreshToken}`: rotates the pair; a replayed token revokes its whole family |
+| `POST /api/auth/logout` | `{refreshToken}`: revokes the session family |
+| `GET /api/auth/me`, `PATCH /api/auth/profile` | Read the account, set the display name |
+| `DELETE /api/auth/account` | Deletes the account and its data |
+
+Errors answer `{"code": "<code>"}`: `invalid_email`, `invalid_code`, `rate_limited`, `send_failed`, `unauthorized`, `invalid_name`, `auth_unavailable`.
 
 ```
 YouPlot-Web/
 └─ supabase/
-   ├─ migrations/        0001_initial_schema.sql (fresh database baseline)
+   ├─ migrations/        baseline schema, custom account auth, and its follow-up
    ├─ functions/         9 Edge Functions + _shared helpers
    ├─ snippets/          schedule_purge.sql (run once, by hand)
    ├─ tests/             RLS, backend contract, Realtime load, retention, and media commit probes
@@ -40,17 +53,16 @@ supabase functions deploy                          # deploys all functions
 
 Local development from the repository root: `supabase start`, then `supabase db reset` (applies migrations), `supabase functions serve --env-file supabase/.env`.
 
-### Dashboard settings you must change by hand
+### Secrets and dashboard settings
 
-1. **Authentication → Providers → Email:** enabled; confirm email ON; OTP length 6.
-2. **Authentication → Email templates:** edit **both** *Confirm signup* and *Magic Link* to show the code, e.g. `Your YouPlot code: {{ .Token }}`. Without `{{ .Token }}` the user only gets a link, and links opened from WhatsApp's in-app browser often lose the session. The web flow below is built around the typed code.
-3. **Authentication → Sign In / Providers:** **Allow anonymous sign-ins = ON** (web viewers).
-4. **Authentication → SMTP:** configure your own SMTP provider before launch. The built-in sender is for testing and is heavily rate-limited.
-5. **Authentication → URL configuration:** site URL and redirect URLs (including your Android deep link `youplot://auth/callback`).
-6. **Authentication → Providers → Google:** add the Web client ID and secret; the Android app uses the same project with an ID token.
-7. **Authentication → Rate limits:** raise the *anonymous sign-ins per IP* limit. Mobile carriers share IP addresses, so a popular link opened from one network can hit the default.
-8. **Realtime → Settings:** turn **off** "Allow public access" so only private channels work (our RLS policy on `realtime.messages` then governs everything).
-9. **Run once:** `supabase/snippets/schedule_purge.sql` (after setting `CRON_SECRET`).
+1. **Web app (Vercel):** `AUTH_JWT_SECRET`, `GMAIL_USER`, `GMAIL_APP_PASSWORD`, `AUTH_APP_NAME`, plus the variables in `.env.example`.
+2. **Edge Functions:** `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` and `AUTH_JWT_SECRET` (same value as the web app) in `supabase/.env`, then `supabase secrets set --env-file supabase/.env`. Without `AUTH_JWT_SECRET` every owner call answers `500 auth_unavailable`.
+3. **Authentication → Sign In / Providers:** **Allow anonymous sign-ins = ON**. Turn **Email** and **Google** providers OFF once existing users are migrated, so nobody can create accounts outside the code flow.
+4. **Authentication → Rate limits:** raise the *anonymous sign-ins per IP* limit. Mobile carriers share IP addresses, so a popular link opened from one network can hit the default.
+5. **Realtime → Settings:** turn **off** "Allow public access" so only private channels work (our RLS policy on `realtime.messages` then governs everything).
+6. **Run once:** `supabase/snippets/schedule_purge.sql` (after setting `CRON_SECRET`).
+
+Smoke test after deploying: request a code, verify it, then call `GET {SUPABASE_URL}/rest/v1/rpc/my_plan` with `apikey: <publishable key>` and `Authorization: Bearer <accessToken>`. A `200` means Supabase accepts your tokens; a `401` means `AUTH_JWT_SECRET` is not the project's JWT secret.
 
 ## 2. Migration baseline
 
@@ -104,46 +116,34 @@ Why some operations are RPCs, not functions: chat posting, moderation, display n
 
 ## 4. Client flows
 
-### Android: sign up and broadcast
+### Android: sign in and broadcast
 
-- Use the Supabase Kotlin SDK (`auth-kt`, `postgrest-kt`, `storage-kt`) or plain Ktor against `/auth/v1`. The SDK handles session storage and token refresh, which you would otherwise write yourself.
-- Sign-up: email + password with `data = { display_name }` (the trigger copies it into `profiles` and marks the name as chosen). Handle the "confirm your email" state and the `youplot://auth/callback` deep link. Google: Credential Manager to get an ID token, then sign in with it.
-- Every call to `beacon-*` sends `Authorization: Bearer <access token>`. Refresh before expiry; on `401` refresh once and retry, then send the user to sign-in.
+- `YouPlotAccountApi` calls the web app's `/api/auth/*` routes over HTTPS (base URL: `AppConstants.YOUPLOT_WEB_URL`). Tokens live in the encrypted session store and refresh before expiry.
+- Every call to `beacon-*` and the chat/media RPCs sends `Authorization: Bearer <access token>`. On `401` the app refreshes once and retries, then asks the user to sign in again.
+- Sign-out clears local data first, then revokes the refresh-token family with `/api/auth/logout`.
 - **Gate broadcasting on being signed in** and show the plan limits from `rpc('my_plan')`.
-- **Account deletion** (Google Play requirement): a "Delete account" button that calls `account-delete`, then clears local data. Also provide a web URL for deletion requests in your Play listing.
-- Replace the Phase 2 `BeaconTokenStore` / publish-token code in the plan with this session; nothing secret is stored per beacon.
+- **Account deletion** (Google Play requirement): the app calls `DELETE /api/auth/account`. The web page `/account/delete` covers deletion requests for the Play listing.
+- Android needs `SUPABASE_URL` (or `NEXT_PUBLIC_SUPABASE_URL`) and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` in `local.properties`. No Google client ID is needed.
 
-### Web: quick account for chat
+### Web: email code for chat
 
-Viewing stays account-free. The chat box shows "Sign in to chat" until the user has a real account.
+Viewing stays account-free. The chat box shows "Sign in to chat" until the user has an account.
 
-```tsx
-// 1) Viewing: anonymous session so the private Realtime channel can be joined
-await supabase.auth.signInAnonymously()          // only if there is no session yet
+```ts
+// Viewing: anonymous Supabase session so the private Realtime channel can be joined
+await ensureAnonymousViewer(client)
 
-// 2) "Join chat" dialog: name + email  ->  send a code (no leaving the page)
-await supabase.auth.signOut()                    // drop the anonymous session
-await supabase.auth.signInWithOtp({
-  email,
-  options: { shouldCreateUser: true, data: { display_name: name } },
-})
+// Sign in: send the code, then verify it. The session is stored by saveAccountSession()
+await new BeaconAccountRepo().sendEmailCode(email)
+await new BeaconAccountRepo().verifyEmailCode(email, code)
 
-// 3) User types the 6-digit code
-const { error } = await supabase.auth.verifyOtp({ email, token: code, type: 'email' })
-
-// 4) Re-authorise Realtime and re-subscribe with the new identity
-await supabase.realtime.setAuth()
-// rejoin channel `beacon:${slug}` ...
-
-// 5) Existing user whose profile still says "Guest" (name_set = false)
-await supabase.rpc('set_display_name', { p_name: name })
-
-// 6) Post
-const { error: e } = await supabase.rpc('post_chat_message', { p_slug: slug, p_body: text })
+// Posting and moderation use a short-lived client that carries the account token
+const account = await createAccountSupabaseBrowserClient()
+await account.rpc('post_chat_message', { p_slug: slug, p_body: text })
 // map error.message: rate_limited | muted | chat_closed | name_required | account_required | invalid_body
 ```
 
-Also offer **Continue with Google** (`signInWithOAuth`). Keep the viewer's map running during sign-in: it only needs the channel re-joined.
+The viewer's Realtime channel keeps using the anonymous session, so the map keeps running during sign-in.
 
 Chat moderation from the owner's phone or web panel: `delete_chat_message`, `mute_chat_user`, and `beacon-state` with `chat_mode`. Viewers can `report_chat_message`.
 
@@ -156,15 +156,16 @@ Chat moderation from the owner's phone or web panel: `delete_chat_message`, `mut
 - [ ] `tests/rls_probe.sql` passes on staging
 - [ ] Anonymous sign-ins enabled **and** the per-IP limit raised; polling fallback built in the web viewer
 - [ ] Realtime "allow public access" is OFF
-- [ ] Custom SMTP configured; email templates contain `{{ .Token }}`
-- [ ] `SUPABASE_SERVICE_ROLE_KEY` and `CRON_SECRET` appear nowhere in the Android app or the Next.js client bundle
+- [ ] `AUTH_JWT_SECRET` set on Vercel and in the Edge Function secrets; the smoke test above returns 200
+- [ ] Gmail app password set; Supabase Email and Google providers OFF
+- [ ] `SUPABASE_SERVICE_ROLE_KEY`, `AUTH_JWT_SECRET`, `GMAIL_APP_PASSWORD` and `CRON_SECRET` appear nowhere in the Android app or the Next.js client bundle
 - [ ] Android signing keystore and the previously exposed Paystack key handled (see the plan, Section 3 P0-5/P0-6)
 - [ ] Privacy policy covers location sharing, chat, photos, retention, account deletion
 - [ ] Abuse contact + a way to act on `beacon_message_reports`
 
 ## 7. Staging Realtime load probe
 
-Run the fan-out probe only against a disposable staging project with a dedicated signed-in owner that has no active beacon. Keep the owner's short-lived access token in a private env file outside the repository and set `SUPABASE_STAGING=true`; the script needs only the project URL, anon key, and that token. It creates a one-hour beacon, connects 200 anonymous Realtime clients by default, sends synthetic points through `beacon-points`, reports missing deliveries and p50/p95/p99/max receipt latency, then removes the beacon and temporary anonymous user.
+Run the fan-out probe only against a disposable staging project with a dedicated owner account that has no active beacon. Keep the owner's access token (from `/api/auth/verify-code`, valid 15 minutes) in a private env file outside the repository and set `SUPABASE_STAGING=true`; the script needs only the project URL, anon key, and that token. It creates a one-hour beacon, connects 200 anonymous Realtime clients by default, sends synthetic points through `beacon-points`, reports missing deliveries and p50/p95/p99/max receipt latency, then removes the beacon and temporary anonymous user.
 
 ```bash
 node --env-file=/secure/path/youplot-staging-load.env supabase/tests/realtime_load_probe.mjs
@@ -185,7 +186,7 @@ The probe succeeds only when a repeated sequence is stored once, invalid points 
 
 ## 9. Stale retention probe
 
-Run supabase/tests/retention_probe.sql in a disposable local or staging database as the database owner. It requires one Auth user, inserts temporary stale and expired beacons, exercises stale cleanup and the expired-end trigger, and checks the seven-day default against that owner's plan cap. The transaction rolls back on success; no migration or purge schedule is run by the probe.
+Run supabase/tests/retention_probe.sql in a disposable local or staging database as the database owner. It requires one account (sign in once), inserts temporary stale and expired beacons, exercises stale cleanup and the expired-end trigger, and checks the seven-day default against that owner's plan cap. The transaction rolls back on success; no migration or purge schedule is run by the probe.
 
 
 ## 10. Media commit probe
