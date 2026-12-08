@@ -1,7 +1,11 @@
--- 0001_initial_schema.sql
--- Consolidated baseline schema for new YouPlot backend databases.
+-- YouPlot backend: complete schema (replaces every earlier migration).
+-- Run after 20261208000000_wipe_schema.sql on a database that holds no data.
+--
+-- Accounts are email-code accounts owned by YouPlot (see /api/auth/* in the web app).
+-- Supabase Auth only issues anonymous viewer sessions, so no table references auth.users.
 
--- Source migration: 0001_helpers.sql
+-- ═══════════════ Extensions and helpers ═══════════════
+
 -- Extensions and small helpers used by later migrations.
 
 -- pgcrypto lives in the "extensions" schema on Supabase (used for random slugs).
@@ -42,7 +46,8 @@ $$;
 revoke all on function public.new_slug() from public, anon, authenticated;
 grant execute on function public.new_slug() to service_role;
 
--- Source migration: 0002_rate_limits.sql
+-- ═══════════════ Rate limiter ═══════════════
+
 -- Tiny fixed-window rate limiter used by RPCs and Edge Functions.
 
 create table public.rate_limits (
@@ -94,20 +99,22 @@ $$;
 revoke all on function public.purge_rate_limits() from public, anon, authenticated;
 grant execute on function public.purge_rate_limits() to service_role;
 
--- Source migration: 0003_profiles.sql
--- One profile per auth user: broadcasters with full accounts (Android sign-up),
--- web "quick accounts" (email code or Google), and anonymous viewers.
+-- ═══════════════ Profiles and email-code accounts ═══════════════
+
+-- One profile per person: broadcasters and chat users with email-code accounts, and
+-- anonymous Supabase viewers (they need a row so reports can reference them).
 -- The display name is what other people see in chat.
 
 create table public.profiles (
-  id           uuid primary key references auth.users(id) on delete cascade,
-  display_name text not null default 'Guest'
-                 check (char_length(display_name) between 1 and 32
-                        and display_name = btrim(display_name)
-                        and display_name !~ '[[:cntrl:]]'),
-  name_set     boolean not null default false,   -- chat requires the user to have chosen a name
-  created_at   timestamptz not null default now(),
-  updated_at   timestamptz not null default now()
+  id                     uuid primary key,
+  display_name           text not null default 'Guest'
+                           check (char_length(display_name) between 1 and 32
+                                  and display_name = btrim(display_name)
+                                  and display_name !~ '[[:cntrl:]]'),
+  name_set               boolean not null default false,   -- chat requires the user to have chosen a name
+  deletion_requested_at  timestamptz,
+  created_at             timestamptz not null default now(),
+  updated_at             timestamptz not null default now()
 );
 
 create trigger profiles_set_updated_at
@@ -116,7 +123,7 @@ create trigger profiles_set_updated_at
 
 alter table public.profiles enable row level security;
 
--- Users can read only their own profile. Writes go through set_display_name().
+-- Users can read only their own profile. Writes go through the account API (service role).
 create policy "profiles: read own" on public.profiles
   for select to authenticated
   using (id = (select auth.uid()));
@@ -124,24 +131,16 @@ create policy "profiles: read own" on public.profiles
 revoke all on public.profiles from anon;
 revoke insert, update, delete on public.profiles from authenticated;
 
--- Create the profile automatically when an auth user is created.
--- Sign-up may pass { display_name } in user metadata. We never derive a name from the
--- email address, so an email local-part cannot leak into chat.
+-- Anonymous Supabase viewers get a profile row when they are created and lose it when they are deleted.
+-- Email-code accounts are created by consume_account_auth_code() and are never touched here.
 create or replace function public.handle_new_user()
 returns trigger
 language plpgsql
 security definer
 set search_path = ''
 as $$
-declare
-  nm text;
 begin
-  nm := left(btrim(regexp_replace(coalesce(new.raw_user_meta_data ->> 'display_name', ''),
-                                  '[[:cntrl:]]', '', 'g')), 32);
-  nm := btrim(nm);
-  insert into public.profiles (id, display_name, name_set)
-  values (new.id, coalesce(nullif(nm, ''), 'Guest'), nullif(nm, '') is not null)
-  on conflict (id) do nothing;
+  insert into public.profiles (id) values (new.id) on conflict (id) do nothing;
   return new;
 end
 $$;
@@ -150,45 +149,208 @@ create trigger on_auth_user_created
   after insert on auth.users
   for each row execute function public.handle_new_user();
 
--- Backfill for users that already exist.
+create or replace function public.handle_deleted_user()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  delete from public.profiles p
+  where p.id = old.id
+    and not exists (select 1 from public.account_users a where a.id = old.id);
+  return old;
+end
+$$;
+
+create trigger on_auth_user_deleted
+  after delete on auth.users
+  for each row execute function public.handle_deleted_user();
+
+revoke all on function public.handle_new_user() from public, anon, authenticated;
+revoke all on function public.handle_deleted_user() from public, anon, authenticated;
+
+-- Profiles for anonymous users that already exist.
 insert into public.profiles (id)
 select id from auth.users
 on conflict (id) do nothing;
 
--- Change the display name (also marks it as chosen).
-create or replace function public.set_display_name(p_name text)
-returns jsonb
+-- Source: custom email-code accounts
+-- YouPlot owns accounts. The web app (/api/auth/*) emails a code, stores only hashes here,
+-- and issues Supabase-compatible access tokens plus rotating refresh tokens.
+
+create table public.account_users (
+  id uuid primary key references public.profiles(id) on delete cascade,
+  email text not null unique check (email = lower(btrim(email))),
+  created_at timestamptz not null default now()
+);
+
+create table public.account_auth_codes (
+  email text primary key check (email = lower(btrim(email))),
+  code_hash text not null,
+  code_expires_at timestamptz not null,
+  attempts int not null default 0 check (attempts >= 0),
+  sends_in_window int not null default 1 check (sends_in_window > 0),
+  window_started_at timestamptz not null default now(),
+  last_sent_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table public.account_refresh_tokens (
+  token_hash text primary key,
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  family_id uuid not null,
+  rotated_at timestamptz,
+  revoked_at timestamptz,
+  expires_at timestamptz not null,
+  created_at timestamptz not null default now()
+);
+
+create index account_refresh_tokens_family_idx on public.account_refresh_tokens(family_id);
+create index account_refresh_tokens_user_idx on public.account_refresh_tokens(user_id);
+
+alter table public.account_users enable row level security;
+alter table public.account_auth_codes enable row level security;
+alter table public.account_refresh_tokens enable row level security;
+revoke all on public.account_users, public.account_auth_codes, public.account_refresh_tokens from anon, authenticated;
+
+-- Creates or replaces a code after applying per-email resend and hourly limits.
+create or replace function public.issue_account_auth_code(p_email text, p_code_hash text)
+returns void
 language plpgsql
 security definer
 set search_path = ''
 as $$
 declare
-  uid uuid := (select auth.uid());
-  nm  text;
+  code_row public.account_auth_codes;
+  now_at timestamptz := now();
+  window_started timestamptz;
+  sends int;
 begin
-  if uid is null then
-    raise exception 'unauthorized' using errcode = 'PT401';
+  if p_email !~ '^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$' or coalesce(p_code_hash, '') = '' then
+    raise exception 'invalid_request' using errcode = 'PT400';
   end if;
 
-  nm := btrim(regexp_replace(coalesce(p_name, ''), '[[:cntrl:]]', '', 'g'));
-  nm := regexp_replace(nm, '\s{2,}', ' ', 'g');
-  if char_length(nm) < 2 or char_length(nm) > 32 then
-    raise exception 'invalid_name' using errcode = 'PT400';
-  end if;
-
-  if not public.check_rate_limit('setname:' || uid::text, 10, 3600) then
+  select * into code_row from public.account_auth_codes where email = p_email for update;
+  if found and now_at - code_row.last_sent_at < interval '60 seconds' then
     raise exception 'rate_limited' using errcode = 'PT429';
   end if;
 
-  update public.profiles set display_name = nm, name_set = true where id = uid;
-  return jsonb_build_object('display_name', nm);
+  window_started := case when not found or now_at - code_row.window_started_at >= interval '1 hour'
+    then now_at else code_row.window_started_at end;
+  sends := case when not found or window_started = now_at then 1 else code_row.sends_in_window + 1 end;
+  if sends > 5 then raise exception 'rate_limited' using errcode = 'PT429'; end if;
+
+  insert into public.account_auth_codes as code (
+    email, code_hash, code_expires_at, attempts, sends_in_window, window_started_at, last_sent_at, updated_at
+  ) values (
+    p_email, p_code_hash, now_at + interval '10 minutes', 0, sends, window_started, now_at, now_at
+  ) on conflict (email) do update set
+    code_hash = excluded.code_hash,
+    code_expires_at = excluded.code_expires_at,
+    attempts = excluded.attempts,
+    sends_in_window = excluded.sends_in_window,
+    window_started_at = excluded.window_started_at,
+    last_sent_at = excluded.last_sent_at,
+    updated_at = excluded.updated_at;
 end
 $$;
 
-revoke all on function public.set_display_name(text) from public, anon, authenticated;
-grant execute on function public.set_display_name(text) to authenticated;
+-- Consumes one code atomically and creates the corresponding custom profile if needed.
+create or replace function public.consume_account_auth_code(p_email text, p_code_hash text)
+returns table(user_id uuid, user_email text, display_name text, name_set boolean)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  code_row public.account_auth_codes;
+  account_row public.account_users;
+  profile_row public.profiles;
+  new_user_id uuid;
+begin
+  select * into code_row from public.account_auth_codes where email = p_email for update;
+  if not found or code_row.code_hash <> p_code_hash or code_row.code_expires_at <= now() or code_row.attempts >= 5 then
+    if found and code_row.code_expires_at > now() then
+      update public.account_auth_codes
+      set attempts = attempts + 1,
+          code_expires_at = case when attempts + 1 >= 5 then to_timestamp(0) else code_expires_at end,
+          updated_at = now()
+      where email = p_email;
+    end if;
+    return;
+  end if;
 
--- Source migration: 0004_plans_entitlements.sql
+  update public.account_auth_codes
+  set code_expires_at = to_timestamp(0), updated_at = now()
+  where email = p_email;
+
+  select * into account_row from public.account_users where email = p_email;
+  if not found then
+    new_user_id := pg_catalog.gen_random_uuid();
+    insert into public.profiles(id, display_name, name_set) values (new_user_id, 'Guest', false);
+    insert into public.account_users(id, email) values (new_user_id, p_email);
+    select * into account_row from public.account_users where id = new_user_id;
+  end if;
+
+  select * into profile_row from public.profiles where id = account_row.id;
+  return query select account_row.id, account_row.email, profile_row.display_name, profile_row.name_set;
+end
+$$;
+
+-- Marks one refresh token used and returns its family only once.
+create or replace function public.consume_account_refresh_token(p_token_hash text)
+returns table(user_id uuid, family_id uuid)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  token_row public.account_refresh_tokens;
+begin
+  select * into token_row from public.account_refresh_tokens where token_hash = p_token_hash for update;
+  if not found or token_row.revoked_at is not null or token_row.expires_at <= now() then return; end if;
+  if token_row.rotated_at is not null then
+    update public.account_refresh_tokens as token
+    set revoked_at = now()
+    where token.family_id = token_row.family_id and token.revoked_at is null;
+    return;
+  end if;
+
+  update public.account_refresh_tokens set rotated_at = now() where token_hash = p_token_hash;
+  return query select token_row.user_id, token_row.family_id;
+end
+$$;
+
+-- Revokes a complete session family during sign-out.
+create or replace function public.revoke_account_refresh_family(p_token_hash text)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  token_row public.account_refresh_tokens;
+begin
+  select * into token_row from public.account_refresh_tokens where token_hash = p_token_hash;
+  if found then
+    update public.account_refresh_tokens set revoked_at = now()
+    where family_id = token_row.family_id and revoked_at is null;
+  end if;
+end
+$$;
+
+revoke all on function public.issue_account_auth_code(text, text) from public, anon, authenticated;
+revoke all on function public.consume_account_auth_code(text, text) from public, anon, authenticated;
+revoke all on function public.consume_account_refresh_token(text) from public, anon, authenticated;
+revoke all on function public.revoke_account_refresh_family(text) from public, anon, authenticated;
+grant execute on function public.issue_account_auth_code(text, text) to service_role;
+grant execute on function public.consume_account_auth_code(text, text) to service_role;
+grant execute on function public.consume_account_refresh_token(text) to service_role;
+grant execute on function public.revoke_account_refresh_family(text) to service_role;
+
+-- ═══════════════ Plans and entitlements ═══════════════
+
 -- Plan limits live in data, not code, so you can tune them without a deploy.
 -- The numbers below are PLACEHOLDERS. Adjust them to your pricing.
 -- Payments are out of scope here: a Paystack webhook (Edge Function using the service role)
@@ -214,7 +376,7 @@ create policy "plans: readable by everyone" on public.plans
 revoke insert, update, delete on public.plans from anon, authenticated;
 
 create table public.entitlements (
-  user_id      uuid primary key references auth.users(id) on delete cascade,
+  user_id      uuid primary key references public.profiles(id) on delete cascade,
   plan_id      text not null references public.plans(id),
   valid_until  timestamptz,                    -- null = no expiry
   source       text not null default 'manual', -- 'manual' | 'paystack' | ...
@@ -265,13 +427,14 @@ $$;
 revoke all on function public.my_plan() from public, anon, authenticated;
 grant execute on function public.my_plan() to authenticated;
 
--- Source migration: 0005_beacons.sql
+-- ═══════════════ Beacons ═══════════════
+
 -- A beacon is one shared live session. Broadcasters are signed-in users (owner_id).
 -- All writes happen through service-role Edge Functions / SECURITY DEFINER functions.
 
 create table public.beacons (
   id            uuid primary key default gen_random_uuid(),
-  owner_id      uuid not null references auth.users(id) on delete cascade,
+  owner_id      uuid not null references public.profiles(id) on delete cascade,
   client_ref    text check (char_length(client_ref) <= 64),   -- idempotency key from the app, e.g. "plan:12"
   slug          text not null unique,                         -- public, unguessable (see new_slug())
   alias         text not null default 'Anonymous' check (char_length(alias) between 1 and 32),
@@ -281,6 +444,7 @@ create table public.beacons (
   visibility    text not null default 'link' check (visibility in ('link','private')),
   chat_mode     text not null default 'members' check (chat_mode in ('off','owner_only','members')),
   show_speed    boolean not null default true,
+  gallery_enabled boolean not null default true,
   delay_seconds int not null default 0 check (delay_seconds between 0 and 3600),  -- informational: the device applies the delay
   route         jsonb check (route is null or pg_column_size(route) <= 400000),   -- {polyline:[[lat,lng]..], waypoints:[..]}
   stats         jsonb,                                                            -- {dist_km, elapsed_s, eta_ms, next_wp, plan_day, plan_days}
@@ -333,7 +497,7 @@ create trigger beacons_rotate_on_private
   before update of visibility on public.beacons
   for each row execute function public.beacons_rotate_on_private();
 
--- Atomic, idempotent create with plan limits. Service role only (called by beacon-create).
+-- Atomic, idempotent create with plan limits, serialized per owner. Service role only (called by beacon-create).
 create or replace function public.create_beacon(
   p_owner            uuid,
   p_client_ref       text,
@@ -360,6 +524,13 @@ declare
   s      text;
   tries  int := 0;
 begin
+  if p_owner is null then
+    raise exception 'owner_required' using errcode = 'PT400';
+  end if;
+
+  -- Keep same-owner create, resume, and plan-cap checks in one serialized transaction.
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext(p_owner::text), 741302);
+
   select * into pl from public.current_plan(p_owner);
   hrs := greatest(1, least(coalesce(p_expires_in_hours, 12), pl.max_expiry_hours));
 
@@ -455,7 +626,78 @@ $$;
 revoke all on function public.rotate_beacon_slug(uuid) from public, anon, authenticated;
 grant execute on function public.rotate_beacon_slug(uuid) to authenticated;
 
--- Source migration: 0006_points.sql
+-- Tell viewers when a beacon changes (and disconnect them when its link is reset).
+create or replace function public.broadcast_beacon_state()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if old.slug is distinct from new.slug then
+    -- Link was reset or made private: kick everyone still on the old topic.
+    perform realtime.send(jsonb_build_object('status', 'revoked'), 'state', 'beacon:' || old.slug, true);
+  end if;
+
+  perform realtime.send(
+    jsonb_build_object(
+      'status',        new.status,
+      'title',         new.title,
+      'alias',         new.alias,
+      'chat_mode',     new.chat_mode,
+      'show_speed',    new.show_speed,
+      'delay_seconds', new.delay_seconds,
+      'gallery_enabled', new.gallery_enabled,
+      'stats',         new.stats,
+      'expires_at',    new.expires_at,
+      'ended_at',      new.ended_at
+    ),
+    'state', 'beacon:' || new.slug, true);
+  return null;
+end
+$$;
+
+create trigger beacons_broadcast_state
+  after update of status, title, alias, chat_mode, show_speed, delay_seconds, stats,
+                  expires_at, ended_at, slug, visibility, gallery_enabled
+  on public.beacons
+  for each row
+  when (old.* is distinct from new.*)
+  execute function public.broadcast_beacon_state();
+
+-- Ended beacons stay replayable for the plan's retention, capped at seven days.
+create or replace function public.apply_default_ended_beacon_retention()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  plan_retention_hours int;
+begin
+  if old.status <> 'ended' and new.status = 'ended' and new.expires_at <= now() then
+    select owner_plan.max_retain_hours into plan_retention_hours
+    from public.current_plan(new.owner_id) as owner_plan;
+
+    new.expires_at := now() + make_interval(
+      hours => least(168, greatest(0, coalesce(plan_retention_hours, 168)))
+    );
+  end if;
+  return new;
+end
+$$;
+
+revoke all on function public.apply_default_ended_beacon_retention()
+  from public, anon, authenticated;
+
+create trigger beacons_default_ended_retention
+before update of status, expires_at on public.beacons
+for each row
+when (old.status <> 'ended' and new.status = 'ended')
+execute function public.apply_default_ended_beacon_retention();
+
+-- ═══════════════ GPS points ═══════════════
+
 -- GPS points for a beacon. Inserts come only from ingest_points() (service role).
 
 create table public.beacon_points (
@@ -563,26 +805,30 @@ create trigger beacon_points_broadcast
   after insert on public.beacon_points
   for each row execute function public.broadcast_beacon_point();
 
--- Source migration: 0007_chat.sql
+-- ═══════════════ Chat ═══════════════
+
 -- Live chat. Reading is open to anyone who can view the beacon (including anonymous viewers).
 -- Posting requires a real account: Android users, or a web "quick account" (email code / Google).
 
 create table public.beacon_messages (
   id          uuid primary key default gen_random_uuid(),
   beacon_id   uuid not null references public.beacons(id) on delete cascade,
-  sender_id   uuid references auth.users(id) on delete set null,
+  sender_id   uuid references public.profiles(id) on delete set null,
   sender_kind text not null check (sender_kind in ('owner','member')),
   sender_name text not null check (char_length(sender_name) between 1 and 32),
   body        text not null check (char_length(body) between 1 and 500),
   created_at  timestamptz not null default now(),
-  deleted_at  timestamptz
+  deleted_at  timestamptz,
+  client_message_id uuid           -- makes browser retries idempotent
 );
+create unique index beacon_messages_client_message_key
+  on public.beacon_messages (beacon_id, sender_id, client_message_id);
 create index beacon_messages_beacon_idx on public.beacon_messages (beacon_id, created_at desc);
 create index beacon_messages_sender_idx on public.beacon_messages (sender_id);
 
 create table public.beacon_muted_users (
   beacon_id uuid not null references public.beacons(id) on delete cascade,
-  user_id   uuid not null references auth.users(id) on delete cascade,
+  user_id   uuid not null references public.profiles(id) on delete cascade,
   muted_at  timestamptz not null default now(),
   primary key (beacon_id, user_id)
 );
@@ -590,7 +836,7 @@ create table public.beacon_muted_users (
 create table public.beacon_message_reports (
   id          uuid primary key default gen_random_uuid(),
   message_id  uuid not null references public.beacon_messages(id) on delete cascade,
-  reporter_id uuid references auth.users(id) on delete set null,
+  reporter_id uuid references public.profiles(id) on delete set null,
   reason      text check (char_length(reason) <= 200),
   created_at  timestamptz not null default now(),
   unique (message_id, reporter_id)
@@ -656,7 +902,8 @@ create trigger beacon_messages_broadcast_delete
   after update of deleted_at on public.beacon_messages
   for each row execute function public.broadcast_chat_event();
 
--- Source migration: 0008_media.sql
+-- ═══════════════ Gallery and Storage ═══════════════
+
 -- Gallery. Photo bytes live in a PRIVATE Storage bucket; metadata lives in beacon_media.
 -- Upload path:  owner uploads directly to  <beacon_id>/<media_id>.<ext>  (+ optional <media_id>_t.jpg)
 --               with their own JWT, then calls the beacon-media-commit Edge Function, which
@@ -699,9 +946,11 @@ set search_path = ''
 as $$
 declare
   s text;
+  gallery_is_enabled boolean;
 begin
-  select slug into s from public.beacons where id = new.beacon_id;
-  if s is null then
+  select slug, gallery_enabled into s, gallery_is_enabled
+  from public.beacons where id = new.beacon_id;
+  if s is null or not gallery_is_enabled then
     return null;
   end if;
 
@@ -753,7 +1002,8 @@ create policy "beacon-media: owner can delete" on storage.objects
                   and b.owner_id = (select auth.uid()))
   );
 
--- Source migration: 0009_realtime_policies.sql
+-- ═══════════════ Realtime access rules ═══════════════
+
 -- Viewer access rules. The Realtime topic is  beacon:<slug>.
 --
 --  * Viewers (anonymous sign-in or full accounts) may RECEIVE on a topic only if they can view the beacon.
@@ -802,7 +1052,8 @@ create policy "beacon viewers can receive" on realtime.messages
     and public.can_view_beacon(split_part((select realtime.topic()), ':', 2))
   );
 
--- Source migration: 0010_rpc_reads.sql
+-- ═══════════════ Viewer read RPCs ═══════════════
+
 -- Read and chat RPCs. Called through PostgREST (supabase.rpc) by the web viewer and the Android app.
 -- Errors use PostgREST custom status codes (PT4xx) so clients see 401/403/404/429 etc.
 -- The message text is a stable machine-readable code (e.g. 'rate_limited').
@@ -855,14 +1106,18 @@ begin
     limit 50
   ) m;
 
-  select coalesce(jsonb_agg(to_jsonb(g) order by g.created_at desc), '[]'::jsonb) into med
-  from (
-    select id, width, height, caption, lat, lng, taken_at, created_at
-    from public.beacon_media
-    where beacon_id = b.id and deleted_at is null
-    order by created_at desc
-    limit 100
-  ) g;
+  if b.gallery_enabled or b.owner_id = uid then
+    select coalesce(jsonb_agg(to_jsonb(g) order by g.created_at desc), '[]'::jsonb) into med
+    from (
+      select id, width, height, caption, lat, lng, taken_at, created_at
+      from public.beacon_media
+      where beacon_id = b.id and deleted_at is null
+      order by created_at desc
+      limit 100
+    ) g;
+  else
+    med := '[]'::jsonb;
+  end if;
 
   return jsonb_build_object(
     'server_now', (extract(epoch from now()) * 1000)::bigint,
@@ -873,6 +1128,7 @@ begin
       'sport',         b.sport,
       'status',        b.status,
       'chat_mode',     b.chat_mode,
+      'gallery_enabled', b.gallery_enabled,
       'show_speed',    b.show_speed,
       'delay_seconds', b.delay_seconds,
       'route',         b.route,
@@ -973,10 +1229,11 @@ set search_path = ''
 as $$
 declare
   b   public.beacons;
+  uid uuid := (select auth.uid());
   res jsonb;
 begin
   b := public.viewable_beacon(p_slug);
-  if b.id is null then
+  if b.id is null or (not b.gallery_enabled and b.owner_id is distinct from uid) then
     return '[]'::jsonb;
   end if;
 
@@ -1003,7 +1260,8 @@ grant execute on function public.get_points_since(text, bigint, int) to anon, au
 grant execute on function public.get_chat(text, timestamptz, int) to anon, authenticated;
 grant execute on function public.get_media_paths(text) to anon, authenticated;
 
--- Source migration: 0011_rpc_chat.sql
+-- ═══════════════ Chat moderation RPCs ═══════════════
+
 -- Account-authorized chat write and moderation RPCs.
 
 -- Beacon owner deletes any message; a member can delete their own.
@@ -1111,7 +1369,8 @@ grant execute on function public.delete_chat_message(uuid) to authenticated;
 grant execute on function public.mute_chat_user(uuid, boolean) to authenticated;
 grant execute on function public.report_chat_message(uuid, text) to authenticated;
 
--- Source migration: 0012_maintenance.sql
+-- ═══════════════ Maintenance helpers ═══════════════
+
 -- Helpers used by the scheduled beacon-purge function and by account deletion.
 -- All are service-role only.
 
@@ -1125,11 +1384,21 @@ as $$
 declare
   n int;
 begin
-  update public.beacons
+  with stale_beacons as (
+    select beacon.id,
+           least(168, greatest(0, owner_plan.max_retain_hours)) as retain_hours
+    from public.beacons as beacon
+    cross join lateral public.current_plan(beacon.owner_id) as owner_plan
+    where beacon.status in ('live', 'paused')
+      and coalesce(beacon.last_point_at, beacon.started_at) < now() - interval '24 hours'
+  )
+  update public.beacons as beacon
      set status = 'ended',
-         ended_at = now()
-   where status in ('live', 'paused')
-     and coalesce(last_point_at, started_at) < now() - interval '24 hours';
+         ended_at = now(),
+         expires_at = now() + make_interval(hours => stale_beacons.retain_hours)
+    from stale_beacons
+   where beacon.id = stale_beacons.id;
+
   get diagnostics n = row_count;
   return n;
 end
@@ -1178,12 +1447,7 @@ grant execute on function public.end_stale_beacons()           to service_role;
 grant execute on function public.expired_beacon_ids(int)       to service_role;
 grant execute on function public.anonymize_user_messages(uuid) to service_role;
 
--- Source migration: 0013_chat_idempotency.sql
--- Makes browser chat retries safe when a response is lost after the insert.
-
-alter table public.beacon_messages add column client_message_id uuid;
-create unique index beacon_messages_client_message_key
-  on public.beacon_messages (beacon_id, sender_id, client_message_id);
+-- ═══════════════ Posting chat ═══════════════
 
 create function public.post_chat_message(
   p_slug text,
@@ -1279,373 +1543,8 @@ $$;
 revoke all on function public.post_chat_message(text, text, uuid) from public, anon, authenticated;
 grant execute on function public.post_chat_message(text, text, uuid) to authenticated;
 
-notify pgrst, 'reload schema';
+-- ═══════════════ Media commit ═══════════════
 
--- Source migration: 0014_serialize_create_beacon.sql
--- Serialize beacon creation by owner to protect idempotent resumption and plan caps.
-
-create or replace function public.create_beacon(
-  p_owner            uuid,
-  p_client_ref       text,
-  p_alias            text,
-  p_title            text,
-  p_sport            text,
-  p_chat_mode        text,
-  p_show_speed       boolean,
-  p_delay_seconds    int,
-  p_expires_in_hours int,
-  p_route            jsonb
-)
-returns jsonb
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  pl     public.plans;
-  b      public.beacons;
-  active int;
-  hrs    int;
-  new_id uuid;
-  s      text;
-  tries  int := 0;
-begin
-  if p_owner is null then
-    raise exception 'owner_required' using errcode = 'PT400';
-  end if;
-
-  -- Keep same-owner create, resume, and plan-cap checks in one serialized transaction.
-  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext(p_owner::text), 741302);
-
-  select * into pl from public.current_plan(p_owner);
-  hrs := greatest(1, least(coalesce(p_expires_in_hours, 12), pl.max_expiry_hours));
-
-  if p_route is not null
-     and jsonb_array_length(coalesce(p_route -> 'polyline', '[]'::jsonb)) > pl.max_route_points then
-    raise exception 'route_too_large' using errcode = 'PT413';
-  end if;
-
-  -- Resume an existing beacon for the same client_ref (e.g. day 2 of the same plan).
-  if p_client_ref is not null then
-    select * into b from public.beacons
-      where owner_id = p_owner and client_ref = p_client_ref and status <> 'ended'
-      limit 1;
-    if found then
-      if b.expires_at > now() then
-        -- A deliberate create call resumes the same link and renews it within the plan cap.
-        update public.beacons
-           set status = 'live',
-               alias = p_alias,
-               title = p_title,
-               sport = p_sport,
-               chat_mode = p_chat_mode,
-               show_speed = p_show_speed,
-               delay_seconds = p_delay_seconds,
-               route = p_route,
-               expires_at = now() + make_interval(hours => hrs)
-         where id = b.id
-         returning * into b;
-        return jsonb_build_object('id', b.id, 'slug', b.slug, 'status', b.status,
-                                  'expires_at', b.expires_at, 'existing', true);
-      end if;
-      update public.beacons set status = 'ended', ended_at = now() where id = b.id;
-    end if;
-  end if;
-
-  select count(*) into active from public.beacons
-    where owner_id = p_owner and status in ('live','paused') and expires_at > now();
-  if active >= pl.max_active_beacons then
-    raise exception 'active_beacon_limit' using errcode = 'PT403';
-  end if;
-
-  loop
-    tries := tries + 1;
-    s := public.new_slug();
-    begin
-      insert into public.beacons
-        (owner_id, client_ref, slug, alias, title, sport, chat_mode, show_speed,
-         delay_seconds, route, expires_at)
-      values
-        (p_owner, p_client_ref, s, p_alias, p_title, p_sport, p_chat_mode, p_show_speed,
-         p_delay_seconds, p_route, now() + make_interval(hours => hrs))
-      returning id into new_id;
-      exit;
-    exception when unique_violation then
-      if tries >= 3 then raise; end if;
-    end;
-  end loop;
-
-  select * into b from public.beacons where id = new_id;
-  return jsonb_build_object('id', b.id, 'slug', b.slug, 'status', b.status,
-                            'expires_at', b.expires_at, 'existing', false);
-end
-$$;
-
-revoke all on function public.create_beacon(uuid, text, text, text, text, text, boolean, int, int, jsonb)
-  from public, anon, authenticated;
-grant execute on function public.create_beacon(uuid, text, text, text, text, text, boolean, int, int, jsonb)
-  to service_role;
-
-
--- Source migration: 0015_gallery_visibility.sql
--- Keeps viewer gallery visibility consistent across snapshots, media URLs, and Realtime.
-
-alter table public.beacons
-  add column if not exists gallery_enabled boolean not null default true;
-
-create or replace function public.broadcast_beacon_state()
-returns trigger
-language plpgsql
-security definer
-set search_path = ''
-as $$
-begin
-  if old.slug is distinct from new.slug then
-    -- Link was reset or made private: kick everyone still on the old topic.
-    perform realtime.send(jsonb_build_object('status', 'revoked'), 'state', 'beacon:' || old.slug, true);
-  end if;
-
-  perform realtime.send(
-    jsonb_build_object(
-      'status',        new.status,
-      'title',         new.title,
-      'alias',         new.alias,
-      'chat_mode',     new.chat_mode,
-      'show_speed',    new.show_speed,
-      'delay_seconds', new.delay_seconds,
-      'gallery_enabled', new.gallery_enabled,
-      'stats',         new.stats,
-      'expires_at',    new.expires_at,
-      'ended_at',      new.ended_at
-    ),
-    'state', 'beacon:' || new.slug, true);
-  return null;
-end
-$$;
-
-create trigger beacons_broadcast_state
-  after update of status, title, alias, chat_mode, show_speed, delay_seconds, stats,
-                  expires_at, ended_at, slug, visibility, gallery_enabled
-  on public.beacons
-  for each row
-  when (old.* is distinct from new.*)
-  execute function public.broadcast_beacon_state();
-
-
-create or replace function public.broadcast_media_event()
-returns trigger
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  s text;
-  gallery_is_enabled boolean;
-begin
-  select slug, gallery_enabled into s, gallery_is_enabled
-  from public.beacons where id = new.beacon_id;
-  if s is null or not gallery_is_enabled then
-    return null;
-  end if;
-
-  if tg_op = 'INSERT' then
-    perform realtime.send(
-      jsonb_build_object('id', new.id, 'width', new.width, 'height', new.height,
-                         'caption', new.caption, 'lat', new.lat, 'lng', new.lng,
-                         'taken_at', new.taken_at, 'created_at', new.created_at),
-      'media', 'beacon:' || s, true);
-  elsif tg_op = 'UPDATE' and old.deleted_at is null and new.deleted_at is not null then
-    perform realtime.send(jsonb_build_object('id', new.id), 'media_deleted', 'beacon:' || s, true);
-  end if;
-  return null;
-end
-$$;
-
-create or replace function public.get_beacon_snapshot(p_slug text)
-returns jsonb
-language plpgsql
-stable
-security definer
-set search_path = ''
-as $$
-declare
-  uid  uuid := (select auth.uid());
-  b    public.beacons;
-  pts  jsonb;
-  msgs jsonb;
-  med  jsonb;
-begin
-  b := public.viewable_beacon(p_slug);
-  if b.id is null then
-    return null;
-  end if;
-
-  select coalesce(jsonb_agg(to_jsonb(x) order by x.seq), '[]'::jsonb) into pts
-  from (
-    select seq,
-           (extract(epoch from recorded_at) * 1000)::bigint as t,
-           lat, lng,
-           accuracy as acc,
-           bearing  as brg,
-           altitude as alt,
-           battery  as bat,
-           case when b.show_speed then speed end as spd
-    from public.beacon_points
-    where beacon_id = b.id
-    order by seq desc
-    limit 500
-  ) x;
-
-  select coalesce(jsonb_agg(to_jsonb(m) order by m.created_at), '[]'::jsonb) into msgs
-  from (
-    select id, sender_kind, sender_name, body, created_at,
-           (sender_id is not null and sender_id = uid) as is_mine
-    from public.beacon_messages
-    where beacon_id = b.id and deleted_at is null
-    order by created_at desc
-    limit 50
-  ) m;
-
-  if b.gallery_enabled or b.owner_id = uid then
-    select coalesce(jsonb_agg(to_jsonb(g) order by g.created_at desc), '[]'::jsonb) into med
-    from (
-      select id, width, height, caption, lat, lng, taken_at, created_at
-      from public.beacon_media
-      where beacon_id = b.id and deleted_at is null
-      order by created_at desc
-      limit 100
-    ) g;
-  else
-    med := '[]'::jsonb;
-  end if;
-
-  return jsonb_build_object(
-    'server_now', (extract(epoch from now()) * 1000)::bigint,
-    'beacon', jsonb_build_object(
-      'slug',          b.slug,
-      'alias',         b.alias,
-      'title',         b.title,
-      'sport',         b.sport,
-      'status',        b.status,
-      'chat_mode',     b.chat_mode,
-      'gallery_enabled', b.gallery_enabled,
-      'show_speed',    b.show_speed,
-      'delay_seconds', b.delay_seconds,
-      'route',         b.route,
-      'stats',         b.stats,
-      'started_at',    b.started_at,
-      'ended_at',      b.ended_at,
-      'expires_at',    b.expires_at,
-      'last_point_at', b.last_point_at,
-      'last_seq',      b.last_seq,
-      'is_owner',      (b.owner_id = uid)
-    ),
-    'points',   pts,
-    'messages', msgs,
-    'media',    med
-  );
-end
-$$;
-
-
-create or replace function public.get_media_paths(p_slug text)
-returns jsonb
-language plpgsql
-stable
-security definer
-set search_path = ''
-as $$
-declare
-  b   public.beacons;
-  uid uuid := (select auth.uid());
-  res jsonb;
-begin
-  b := public.viewable_beacon(p_slug);
-  if b.id is null or (not b.gallery_enabled and b.owner_id is distinct from uid) then
-    return '[]'::jsonb;
-  end if;
-
-  select coalesce(jsonb_agg(to_jsonb(g) order by g.created_at desc), '[]'::jsonb) into res
-  from (
-    select id, storage_path, thumb_path, width, height, caption, lat, lng, taken_at, created_at
-    from public.beacon_media
-    where beacon_id = b.id and deleted_at is null
-    order by created_at desc
-    limit 200
-  ) g;
-
-  return res;
-end
-$$;
-
-
--- Source migration: 0016_default_stale_retention.sql
--- Keep stale or expired beacons replayable under the default retention, capped by plan.
-
--- Stale live beacons start their capped seven-day replay window when cleanup ends them.
-create or replace function public.end_stale_beacons()
-returns int
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  n int;
-begin
-  with stale_beacons as (
-    select beacon.id,
-           least(168, greatest(0, owner_plan.max_retain_hours)) as retain_hours
-    from public.beacons as beacon
-    cross join lateral public.current_plan(beacon.owner_id) as owner_plan
-    where beacon.status in ('live', 'paused')
-      and coalesce(beacon.last_point_at, beacon.started_at) < now() - interval '24 hours'
-  )
-  update public.beacons as beacon
-     set status = 'ended',
-         ended_at = now(),
-         expires_at = now() + make_interval(hours => stale_beacons.retain_hours)
-    from stale_beacons
-   where beacon.id = stale_beacons.id;
-
-  get diagnostics n = row_count;
-  return n;
-end
-$$;
-
-revoke all on function public.end_stale_beacons() from public, anon, authenticated;
-grant execute on function public.end_stale_beacons() to service_role;
-
-create or replace function public.apply_default_ended_beacon_retention()
-returns trigger
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  plan_retention_hours int;
-begin
-  if old.status <> 'ended' and new.status = 'ended' and new.expires_at <= now() then
-    select owner_plan.max_retain_hours into plan_retention_hours
-    from public.current_plan(new.owner_id) as owner_plan;
-
-    new.expires_at := now() + make_interval(
-      hours => least(168, greatest(0, coalesce(plan_retention_hours, 168)))
-    );
-  end if;
-  return new;
-end
-$$;
-
-revoke all on function public.apply_default_ended_beacon_retention()
-  from public, anon, authenticated;
-
-create trigger beacons_default_ended_retention
-before update of status, expires_at on public.beacons
-for each row
-when (old.status <> 'ended' and new.status = 'ended')
-execute function public.apply_default_ended_beacon_retention();
-
--- Source migration: 0017_serialize_media_commit.sql
 -- Keep media idempotency, plan-cap checks, and metadata insertion in one transaction.
 
 create or replace function public.commit_beacon_media(
@@ -1743,13 +1642,9 @@ grant execute on function public.commit_beacon_media(
   uuid, uuid, uuid, text, text, text, int, int, int, double precision, double precision, text, timestamptz
 ) to service_role;
 
-notify pgrst, 'reload schema';
+-- ═══════════════ Media upload limits and account cleanup ═══════════════
 
--- Source migration: 0018_serialize_media_cleanup.sql
 -- Cap and serialize Storage uploads before beacon or account media cleanup.
-
-alter table public.profiles
-  add column deletion_requested_at timestamptz;
 
 create function public.can_upload_beacon_media(p_beacon_folder text, p_object_path text)
 returns boolean
